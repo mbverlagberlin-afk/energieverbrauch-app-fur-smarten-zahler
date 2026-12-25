@@ -38,7 +38,14 @@ def wait(text, secs=60):
 def tap(text, last=False, secs=20):
     end = time.time() + secs
     while time.time() < end:
-        f = [b for t, b, _ in nodes() if len(b) == 4 and (t.strip() == text or t.startswith(text + ' '))]
+        n = nodes()
+        # Hängt im Emulator eine fremde App (z. B. der Startbildschirm), auf „Warten“ tippen. Bei unserer App ist es ein Fehler.
+        anr = [t for t, _, _ in n if "isn't responding" in t]
+        if anr:
+            if any('Zählerheld' in t for t in anr): fail('Die App reagiert nicht mehr')
+            w = [b for t, b, _ in n if t == 'Wait']
+            if w: sh(f'input tap {(w[0][0] + w[0][2]) // 2} {(w[0][1] + w[0][3]) // 2}'); time.sleep(2); continue
+        f = [b for t, b, _ in n if len(b) == 4 and (t.strip() == text or t.startswith(text + ' '))]
         if f:
             b = f[-1 if last else 0]; sh(f'input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}'); time.sleep(.7); return
         time.sleep(1)
@@ -69,6 +76,8 @@ try:
         print(sh('content insert --uri content://media/external/images/media --bind _data:s:/storage/emulated/0/Pictures/zaehler.jpg '
                  f'--bind _display_name:s:zaehler.jpg --bind mime_type:s:image/jpeg --bind date_modified:l:{int(time.time())}'))
         print('Medienliste:', sh('content query --uri content://media/external/images/media --projection _data:mime_type:date_modified'))
+    # Die Dateiauswahl merkt sich ihre Orte, nach dem neuen Foto muss sie frisch starten.
+    for d in ('com.android.documentsui', 'com.google.android.documentsui', 'com.android.providers.media'): sh('am force-stop ' + d)
     time.sleep(1); tap('Ablesen'); tap('Neuer Zähler'); wait('Anlegen'); tap('Name'); sh('input text Kaltwasser'); sh('input keyevent 111'); time.sleep(1); shot('6_neuer_zaehler'); tap('Anlegen')
     wait('Aus Galerie'); tap('Aus Galerie'); time.sleep(5); shot('7_auswahl')
     def photos(): return [b for x, b, a in nodes() if x.startswith(('Photo taken', 'zaehler')) or a.get('resource-id', '').endswith(('icon_thumbnail', 'item_root'))]
