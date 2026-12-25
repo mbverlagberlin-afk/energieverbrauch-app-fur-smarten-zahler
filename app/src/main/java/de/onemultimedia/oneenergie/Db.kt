@@ -15,7 +15,8 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db",
         /** Zählt bei jeder Änderung hoch, damit die Oberfläche neu lädt. */
         val version = MutableStateFlow(0)
         fun changed() = version.update { it + 1 }
-        internal fun reset() { instance?.close(); instance = null }
+        /** Nur für Tests. Schließt nicht, weil die Oberfläche im Hintergrund noch lesen kann. */
+        internal fun reset() { instance = null }
     }
 
     override fun onConfigure(db: SQLiteDatabase) = db.setForeignKeyConstraintsEnabled(true)
