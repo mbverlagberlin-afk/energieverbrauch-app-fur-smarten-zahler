@@ -30,7 +30,10 @@ def wait(text, secs=60):
     while time.time() < end:
         t = texts()
         if any("isn't responding" in x and 'Zählerheld' in x for x in t): fail('Die App reagiert nicht mehr')
-        if 'Wait' in t: tap('Wait')
+        if 'Wait' in t:
+            w = [b for x, b, _ in nodes() if x == 'Wait']
+            if w: sh(f'input tap {(w[0][0] + w[0][2]) // 2} {(w[0][1] + w[0][3]) // 2}')
+            time.sleep(2); continue
         if any(text in x for x in t): print('ok:', text, flush=True); return t
         time.sleep(1)
     fail(f'„{text}“ ist nicht erschienen')
