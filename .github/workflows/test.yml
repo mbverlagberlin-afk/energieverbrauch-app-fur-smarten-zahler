@@ -18,7 +18,10 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew testDebugUnitTest assembleDebug
+      - uses: actions/cache@v4
+        with: { path: ~/.m2/repository/org/robolectric, key: robolectric-4.14.1-34 }
+      # Maven Central drosselt manchmal, der Spiegel von Google liefert dieselben Dateien.
+      - run: ./gradlew testDebugUnitTest assembleDebug -ProbolectricRepo=https://maven-central.storage.googleapis.com/maven2
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: app/build/outputs/apk/debug/app-debug.apk }
 
