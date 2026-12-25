@@ -20,7 +20,7 @@ class UpdaterTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val server = MockWebServer()
     @After fun stop() { server.shutdown(); Updater.available.value = null; Db.reset() }
-    private fun release(tag: String) = MockResponse().setBody("""{"tag_name":"$tag","assets":[{"name":"x.txt"},{"name":"OneEnergie.apk","browser_download_url":"https://e/a.apk","digest":"sha256:ab"}]}""")
+    private fun release(tag: String) = MockResponse().setBody("""{"tag_name":"$tag","assets":[{"name":"x.txt"},{"name":"Zaehlerheld.apk","browser_download_url":"https://e/a.apk","digest":"sha256:ab"}]}""")
 
     @Test fun suche() {
         Assume.assumeTrue(BuildConfig.UPDATE_API.startsWith("http://"))

@@ -1,4 +1,4 @@
-# OneEnergie
+# Zählerheld
 
 Android-App für Strom, Heizung und Wasser: Verbrauch und Kosten pro Tag, Woche, Monat und Jahr, mit vier Widgets.
 
@@ -12,6 +12,8 @@ Android-App für Strom, Heizung und Wasser: Verbrauch und Kosten pro Tag, Woche,
 
 Ein neuer Anbieter braucht einen Eintrag in `Provider` und eine Klasse, die `Source` umsetzt.
 Zähler ohne Anbindung werden abgetippt oder fotografiert, die Texterkennung läuft auf dem Handy.
+
+Paketname `de.onemultimedia.oneenergie` stammt vom früheren Namen OneEnergie und muss bleiben, sonst bekommen installierte Apps keine Updates mehr.
 
 ## Bauen
 `./gradlew testDebugUnitTest assembleRelease`

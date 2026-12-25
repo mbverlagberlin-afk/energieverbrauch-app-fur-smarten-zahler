@@ -1,7 +1,7 @@
 <resources>
     <style name="App" parent="android:Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@color/bg</item></style>
     <color name="bg">#F3F5F4</color>
-    <color name="icon_bg">#12302B</color>
+    <color name="icon_bg">#0E8F6E</color>
     <string name="d_overview">Strom, Heizung und Wasser auf einen Blick, umschaltbar von Tag bis Jahr</string>
     <string name="d_strom">Stromverbrauch heute mit den letzten 7 Tagen</string>
     <string name="d_heizung">Heizungsverbrauch mit den letzten 7 Tagen</string>

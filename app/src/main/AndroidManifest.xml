@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Unverschlüsselt (http) nur für Home Assistant im eigenen Heimnetz, alle Anbieter laufen über https. -->
-    <application android:name=".App" android:label="OneEnergie" android:icon="@mipmap/ic_launcher"
+    <application android:name=".App" android:label="Zählerheld" android:icon="@mipmap/ic_launcher"
         android:theme="@style/App" android:allowBackup="true" android:usesCleartextTraffic="true" android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>

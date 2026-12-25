@@ -82,7 +82,7 @@ object Updater {
 
     fun start(ctx: Context, u: Update) {
         if (!ctx.packageManager.canRequestPackageInstalls()) {
-            status.value = "Erlaube OneEnergie die Installation und tippe danach noch einmal auf „Aktualisieren“."
+            status.value = "Erlaube Zählerheld die Installation und tippe danach noch einmal auf „Aktualisieren“."
             ctx.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }

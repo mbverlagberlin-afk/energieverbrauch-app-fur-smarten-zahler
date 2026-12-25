@@ -89,6 +89,14 @@ class ScreenTest {
         rule.onNodeWithText("Wasser").performScrollTo().performClick(); await("Balken antippen"); shot("9_dunkel_wasser")
     }
 
+    @Test fun symbol() {
+        val d = androidx.core.content.ContextCompat.getDrawable(ctx, R.mipmap.ic_launcher)!!
+        val b = Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888); d.setBounds(0, 0, 432, 432); d.draw(android.graphics.Canvas(b)); save(b, "symbol")
+        val m = androidx.core.content.ContextCompat.getDrawable(ctx, R.drawable.ic_mono)!!
+        val c = Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888); c.eraseColor(0xFF12302B.toInt()); m.setBounds(0, 0, 432, 432); m.draw(android.graphics.Canvas(c)); save(c, "symbol_mono")
+        assertEquals("Zählerheld", ctx.applicationInfo.loadLabel(ctx.packageManager).toString())
+    }
+
     @Test fun leer() {
         rule.setContent { AppTheme(false) { Root() } }
         await("Womit"); shot("0_start")

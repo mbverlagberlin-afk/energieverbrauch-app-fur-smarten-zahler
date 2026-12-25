@@ -108,7 +108,7 @@ fun SettingsScreen() {
                 }
             }
         }
-        if (meters.isNotEmpty()) OutlinedButton({ export.launch("OneEnergie-${LocalDate.now()}.csv") }, Modifier.fillMaxWidth()) {
+        if (meters.isNotEmpty()) OutlinedButton({ export.launch("Zaehlerheld-${LocalDate.now()}.csv") }, Modifier.fillMaxWidth()) {
             Icon(painterResource(R.drawable.i_download), null, Modifier.size(20.dp)); Text(" Tageswerte als Tabelle speichern (CSV)")
         }
         message?.let { Text(it, color = c.ink2) }
@@ -245,7 +245,7 @@ fun UpdateCard() {
     val busy by Updater.busy.collectAsState()
     CardBox {
         val u = update
-        Text(if (u != null) "Version ${u.version} ist da" else "OneEnergie ${BuildConfig.VERSION_NAME}", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text(if (u != null) "Version ${u.version} ist da" else "Zählerheld ${BuildConfig.VERSION_NAME}", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         status?.let { Text(it, color = c.ink2, fontSize = 14.sp) }
         if (u != null) Button({ Updater.start(ctx, u) }, enabled = !busy) { Text("Aktualisieren") }
         else OutlinedButton({ Updater.search(ctx, manual = true) }, enabled = !busy) { Text("Nach Updates suchen") }

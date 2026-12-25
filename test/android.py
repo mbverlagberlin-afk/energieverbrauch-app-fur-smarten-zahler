@@ -29,7 +29,7 @@ def wait(text, secs=60):
     end = time.time() + secs
     while time.time() < end:
         t = texts()
-        if any("isn't responding" in x and 'OneEnergie' in x for x in t): fail('Die App reagiert nicht mehr')
+        if any("isn't responding" in x and 'Zählerheld' in x for x in t): fail('Die App reagiert nicht mehr')
         if 'Wait' in t: tap('Wait')
         if any(text in x for x in t): print('ok:', text, flush=True); return t
         time.sleep(1)
