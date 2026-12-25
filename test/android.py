@@ -61,9 +61,9 @@ try:
     if sum(bool(re.fullmatch(r'[\d.,]+', x)) for x in t) < 2: fail('Verbrauchswerte fehlen')
     tap('Jahr'); time.sleep(2); tap('Strom'); wait('Balken antippen'); shot('5_strom_jahr')
 
-    adb('push', os.path.join(HERE, 'zaehler.jpg'), '/sdcard/Pictures/zaehler.jpg')
-    sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/zaehler.jpg')
-    tap('Ablesen'); tap('Neuer Zähler'); wait('Anlegen'); tap('Name'); sh('input text Kaltwasser'); sh('input keyevent 111'); time.sleep(1); shot('6_neuer_zaehler'); tap('Anlegen')
+    adb('push', os.path.join(HERE, 'zaehler.jpg'), '/storage/emulated/0/Pictures/zaehler.jpg')
+    sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///storage/emulated/0/Pictures/zaehler.jpg')
+    time.sleep(3); tap('Ablesen'); tap('Neuer Zähler'); wait('Anlegen'); tap('Name'); sh('input text Kaltwasser'); sh('input keyevent 111'); time.sleep(1); shot('6_neuer_zaehler'); tap('Anlegen')
     wait('Aus Galerie'); tap('Aus Galerie'); time.sleep(5); shot('7_auswahl')
     pick = [b for x, b, a in nodes() if x.startswith(('Photo taken', 'zaehler.jpg')) or a.get('resource-id', '').endswith(('icon_thumbnail', 'item_root'))]
     if not pick: fail('Das Testfoto ist nicht in der Auswahl')
