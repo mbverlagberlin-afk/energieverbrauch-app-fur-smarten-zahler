@@ -26,5 +26,9 @@ Die App liest `latest.json` im Zweig `updates` dieses Repositorys (alle zwölf S
 `versionCode` und `versionName` in `app/build.gradle.kts` erhöhen, auf `main` bringen, die Tests abwarten und dann `tools/veroeffentlichen.sh` ausführen.
 Das Skript baut mit dem Signaturschlüssel und ersetzt den Inhalt des Zweigs. Das Repository muss öffentlich bleiben.
 
+## Google Play
+`./gradlew bundleRelease -Pplay` baut die Fassung für den Play Store. Sie kann dasselbe wie die Fassung von der Webseite, nur Updates lädt und installiert dort Google (`app/src/play`).
+Zum Hochladen gehört der Schlüssel aus `play-key.properties`, der nie ins Repository kommt. Texte, Bilder und Antworten für die Play Console: [`store/play/ANLEITUNG.md`](store/play/ANLEITUNG.md).
+
 ## Fremde Bestandteile
 Symbole `i_*.xml`: Material Icons von Google, Apache-Lizenz 2.0

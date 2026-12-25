@@ -11,13 +11,18 @@ val keyProps = Properties().apply {
     rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
+// 1.3.0 ergibt für den Play Store den Versionscode 10300
+fun playCode(v: String) = v.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
+
+val play = project.hasProperty("play")
+
 android {
     namespace = "de.onemultimedia.oneenergie"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "de.onemultimedia.oneenergie"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = if (play) 36 else 35 // Google Play verlangt 36
         versionCode = (findProperty("appVersionCode") as String? ?: "6").toInt()
         versionName = findProperty("appVersionName") as String? ?: "1.3.0"
         // Für Tests lässt sich eine eigene Adresse setzen: -PupdateApi=http://…
@@ -25,6 +30,12 @@ android {
         buildConfigField("String", "UPDATE_API", "\"$api\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
+    // gradle bundleRelease -Pplay baut die Fassung für den Play Store
+    sourceSets.getByName("main").java.srcDir(if (play) "src/play/java" else "src/web/java")
+    if (!play) for (t in listOf("debug", "release")) sourceSets.getByName(t).manifest.srcFile("src/web/AndroidManifest.xml")
+
+    if (!play) sourceSets.getByName("test").java.srcDir("src/testWeb/java")
+    if (play) defaultConfig.versionCode = playCode(defaultConfig.versionName!!)
     buildFeatures { compose = true; buildConfig = true }
     if (keyProps.containsKey("password")) {
         signingConfigs.create("release") {
@@ -34,10 +45,20 @@ android {
             keyPassword = keyProps.getProperty("password")
         }
     }
+    signingConfigs.create("play") {
+        // Eigener Hochlade-Schlüssel für die Play Console, liegt nie im Repository
+        val p = Properties().apply { rootProject.file("play-key.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
+        if (p.isNotEmpty()) {
+            storeFile = rootProject.file(p.getProperty("storeFile"))
+            storePassword = p.getProperty("storePassword")
+            keyAlias = p.getProperty("keyAlias")
+            keyPassword = p.getProperty("keyPassword")
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.findByName("release")
+            signingConfig = if (play) signingConfigs.getByName("play").takeIf { it.storeFile != null } else signingConfigs.findByName("release")
         }
         // Emulatoren laufen auf x86_64, Handys nicht.
         debug { ndk { abiFilters += "x86_64" } }
@@ -62,6 +83,8 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
     implementation("com.google.mlkit:text-recognition:16.0.1")
+
+    if (play) implementation("com.google.android.play:app-update:2.1.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")

@@ -249,5 +249,7 @@ fun UpdateCard() {
         status?.let { Text(it, color = c.ink2, fontSize = 14.sp) }
         if (u != null) Button({ Updater.start(ctx, u) }, enabled = !busy) { Text("Aktualisieren") }
         else OutlinedButton({ Updater.search(ctx, manual = true) }, enabled = !busy) { Text("Nach Updates suchen") }
+        val link = androidx.compose.ui.platform.LocalUriHandler.current
+        androidx.compose.material3.TextButton({ link.openUri("https://oneberlinmedia.de/app-store/zaehlerheld-datenschutz-2/") }) { Text("Datenschutz") }
     }
 }

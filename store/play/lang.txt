@@ -1,0 +1,30 @@
+Zählerheld zeigt, was du an Strom, Heizung und Wasser verbrauchst und was es kostet. Pro Tag, Woche, Monat und Jahr, mit Vergleich zum Zeitraum davor.
+
+MIT SMARTEM ZÄHLER
+• Verbrauch automatisch abholen von Inexogy, Tibber oder Powerfox
+• Eigenes Home Assistant verbinden, zum Beispiel für Shelly oder Tasmota
+• Aktuelle Leistung in Watt, wenn dein Zähler sie liefert
+
+MIT NORMALEM ZÄHLER
+• Zählerstand eintippen oder abfotografieren
+• Die Texterkennung läuft auf dem Handy
+• Aus deinen Ablesungen berechnet die App den Verbrauch
+
+KOSTEN IM BLICK
+• Preis und Grundpreis für Strom, Heizung und Wasser eintragen
+• Kosten je Zeitraum und zusammen
+• Mehr oder weniger als davor? Steht direkt dabei
+
+VIER WIDGETS
+• Übersicht mit allen drei Bereichen
+• Strom, Heizung und Wasser einzeln
+
+DEINE DATEN
+• Zählerstände, Verbrauch und Preise werden auf deinem Handy gespeichert
+• Zugangsdaten werden verschlüsselt gespeichert und nur an deinen Anbieter geschickt
+• Kostenlos, ohne Werbung und ohne Konto bei uns
+• Tageswerte als Tabelle speichern
+
+Für den automatischen Abruf brauchst du ein eigenes Konto beim jeweiligen Anbieter. Die Kosten sind aus deinen Preisen berechnet und ersetzen keine Abrechnung. Zählerheld ist unabhängig und keine App von Inexogy, Tibber, Powerfox oder Home Assistant.
+
+Eine App von OneBerlinMedia aus Berlin.

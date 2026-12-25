@@ -6,3 +6,7 @@ keystore.properties
 *.apk
 *.zip
 test/out/
+
+# Hochlade-Schlüssel für die Play Console
+play-key.properties
+play-upload.p12
