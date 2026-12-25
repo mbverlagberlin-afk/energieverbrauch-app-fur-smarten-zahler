@@ -1,0 +1,138 @@
+package de.onemultimedia.oneenergie
+
+import android.content.Context
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
+
+/**
+ * Verteilt die Differenzen aufeinanderfolgender Zählerstände gleichmäßig auf Zeitabschnitte.
+ * Sinkt der Stand (Zählertausch), wird der Abschnitt übersprungen.
+ */
+private inline fun <K> spread(points: List<Pair<Long, Double>>, key: (Long) -> K, bucketEnd: (Long) -> Long): Map<K, Double> {
+    val out = LinkedHashMap<K, Double>()
+    val p = points.sortedBy { it.first }
+    for (i in 1 until p.size) {
+        val (t0, v0) = p[i - 1]; val (t1, v1) = p[i]
+        if (t1 <= t0 || v1 < v0) continue
+        var t = t0
+        while (t < t1) {
+            val e = minOf(bucketEnd(t), t1)
+            out.merge(key(t), (v1 - v0) * (e - t) / (t1 - t0), Double::plus)
+            t = e
+        }
+    }
+    return out
+}
+
+fun spreadDays(points: List<Pair<Long, Double>>): Map<LocalDate, Double> =
+    spread(points, { it.toDate() }, { it.toDate().plusDays(1).startSec() })
+
+fun spreadHours(points: List<Pair<Long, Double>>): Map<Long, Double> =
+    spread(points, { it - Math.floorMod(it, 3600L) }, { it - Math.floorMod(it, 3600L) + 3600 })
+
+class Bar(val label: String, val long: String, val value: Double?)
+
+class Summary(
+    val kind: Kind, val total: Double?, val cost: Double?,
+    /** Veränderung zum vorherigen Zeitraum, z. B. 0.12 = 12 % mehr. Null, wenn nicht fair vergleichbar. */
+    val change: Double?,
+    val bars: List<Bar>, val hasMeter: Boolean, val hint: String?
+)
+
+object Stats {
+    fun summary(ctx: Context, kind: Kind, period: Period, anchor: LocalDate, now: LocalDateTime = LocalDateTime.now()): Summary {
+        val db = Db.get(ctx)
+        val meters = db.meters().filter { it.kind == kind }
+        val (from, to) = period.range(anchor)
+        val today = now.toLocalDate()
+        val per = meters.map { db.days(it, from, minOf(to, today)) }
+        val days = HashMap<LocalDate, Double>()
+        per.forEach { m -> m.forEach { (d, v) -> days.merge(d, v, Double::plus) } }
+        val total = if (days.isEmpty()) null else days.values.sum()
+
+        val bars = when (period) {
+            Period.TAG -> {
+                val hours = HashMap<Int, Double>()
+                meters.forEach { m ->
+                    db.hours(m.id, from).forEach { (k, v) ->
+                        hours.merge(java.time.Instant.ofEpochSecond(k).atZone(zone).hour, v, Double::plus)
+                    }
+                }
+                if (hours.isEmpty()) emptyList()
+                else (0..23).map { Bar(if (it % 6 == 0) "$it" else "", "$it–${it + 1} Uhr", hours[it]) }
+            }
+            Period.JAHR -> (1..12).map { mo ->
+                val v = days.filterKeys { it.monthValue == mo }.values
+                val d = from.withMonth(mo)
+                Bar(d.format(de("MMM")).take(1), d.format(de("MMMM yyyy")), if (v.isEmpty()) null else v.sum())
+            }
+            else -> (0..ChronoUnit.DAYS.between(from, to)).map { i ->
+                val d = from.plusDays(i)
+                val lab = if (period == Period.WOCHE) d.format(de("EE")).take(2) else if (i % 7 == 0L) "${d.dayOfMonth}." else ""
+                Bar(lab, d.format(de("EEE, d. MMM")), days[d])
+            }
+        }
+
+        return Summary(
+            kind, total, total?.let { cost(ctx, kind, it, days.size) },
+            change(db, meters, per, period, anchor, now), bars, meters.isNotEmpty(),
+            if (total == null) hint(db, meters) else null
+        )
+    }
+
+    private fun cost(ctx: Context, kind: Kind, total: Double, days: Int): Double? {
+        val p = Settings(ctx).price(kind)
+        if (p.perUnit <= 0) return null
+        return total * p.perUnit + p.basePerMonth * 12 / 365 * days
+    }
+
+    /** Vergleicht nur gleich lange Abschnitte: laufende Tage bis zur vollen Stunde, sonst nur abgeschlossene Tage. */
+    private fun change(db: Db, meters: List<Meter>, cur: List<Map<LocalDate, Double>>, period: Period, anchor: LocalDate, now: LocalDateTime): Double? {
+        val today = now.toLocalDate()
+        val (from, to) = period.range(anchor)
+        if (from > today) return null
+        var a = 0.0; var b = 0.0
+        if (period == Period.TAG && from == today) {
+            for (m in meters) {
+                val h = db.hours(m.id, today).filterKeys { k -> java.time.Instant.ofEpochSecond(k).atZone(zone).hour < now.hour }
+                if (h.isEmpty()) continue
+                val p = db.hours(m.id, today.minusDays(1)).mapKeys { java.time.Instant.ofEpochSecond(it.key).atZone(zone).hour }
+                for ((k, v) in h) { a += v; b += p[java.time.Instant.ofEpochSecond(k).atZone(zone).hour] ?: return null }
+            }
+        } else {
+            val end = minOf(to, today.minusDays(1))
+            val prevFrom = period.range(period.shift(anchor, -1)).first
+            meters.forEachIndexed { i, m ->
+                val c = cur[i].filterKeys { it <= end }
+                if (c.isEmpty()) return@forEachIndexed
+                // Tage, die es im kürzeren Vormonat nicht gibt, bleiben auf beiden Seiten weg.
+                val pairs = c.mapKeys { (d, _) ->
+                    when (period) {
+                        Period.JAHR -> d.minusYears(1)
+                        Period.MONAT -> prevFrom.plusDays(d.dayOfMonth - 1L).takeIf { it < from }
+                        else -> d.minusDays(if (period == Period.TAG) 1 else 7)
+                    }
+                }.filterKeys { it != null }
+                val p = db.days(m, prevFrom, from.minusDays(1))
+                for ((d, v) in pairs) { a += v; b += p[d] ?: return null }
+            }
+        }
+        return if (b > 0) a / b - 1 else null
+    }
+
+    private fun hint(db: Db, meters: List<Meter>): String? {
+        for (m in meters) {
+            val r = db.readings(m.id)
+            if (r.size == 1) return "Nach der zweiten Ablesung siehst du hier den Verbrauch."
+            if (r.size >= 2) {
+                val last = r.last()
+                val avg = spreadDays(r.takeLast(2).map { it.ts to it.value }).values.sum() * m.factor /
+                    ((last.ts - r[r.size - 2].ts) / 86400.0).coerceAtLeast(0.04)
+                val (v, u) = amount(m.kind, avg)
+                return "Letzte Ablesung ${last.ts.toDate().format(de("d.M."))} · Ø $v $u am Tag"
+            }
+        }
+        return if (meters.isEmpty()) null else "Für diesen Zeitraum gibt es noch keine Daten."
+    }
+}

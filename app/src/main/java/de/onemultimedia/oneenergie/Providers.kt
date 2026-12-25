@@ -1,0 +1,275 @@
+package de.onemultimedia.oneenergie
+
+import okhttp3.Credentials
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+class ProviderException(message: String) : Exception(message)
+
+/** Ein beim Anbieter gefundener Zähler. [kind] ist null, wenn der Anbieter die Art nicht verrät. */
+data class RemoteMeter(val id: String, val name: String, val kind: Kind?, val unit: String)
+
+/** Ergebnis eines Abrufs. Verbrauch in der Einheit des Zählers, noch ohne Faktor. */
+class Fetched(
+    val hours: Map<Long, Double> = emptyMap(),
+    val days: Map<LocalDate, Double> = emptyMap(),
+    val counter: Pair<Long, Double>? = null,
+    val live: Pair<Double, Long>? = null
+)
+
+interface Source {
+    fun meters(): List<RemoteMeter>
+    fun fetch(meterId: String, since: LocalDate): Fetched
+}
+
+fun sourceFor(p: Provider, secret: JSONObject): Source = when (p) {
+    Provider.INEXOGY -> Inexogy(secret.getString("user"), secret.getString("password"))
+    Provider.TIBBER -> Tibber(secret.getString("token"))
+    Provider.POWERFOX -> Powerfox(secret.getString("user"), secret.getString("password"))
+    Provider.HOMEASSISTANT -> HomeAssistant(secret.getString("url"), secret.getString("token"))
+    Provider.MANUELL -> error("kein Anbieter")
+}
+
+internal val http: OkHttpClient = OkHttpClient.Builder()
+    .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+
+private fun call(req: Request, service: String): String {
+    try {
+        http.newCall(req).execute().use { r ->
+            val body = r.body?.string().orEmpty()
+            when {
+                r.code == 401 || r.code == 403 -> throw ProviderException("$service hat die Anmeldung abgelehnt. Bitte Zugangsdaten prüfen.")
+                r.code == 429 -> throw ProviderException("$service bremst gerade wegen zu vieler Abfragen. Die App versucht es später wieder.")
+                !r.isSuccessful -> throw ProviderException("$service meldet Fehler ${r.code}.")
+            }
+            return body
+        }
+    } catch (e: IOException) {
+        throw ProviderException("$service ist gerade nicht erreichbar.")
+    }
+}
+
+private inline fun <T> parsing(service: String, block: () -> T): T = try { block() } catch (e: JSONException) {
+    throw ProviderException("$service hat eine unerwartete Antwort geschickt.")
+}
+
+private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+private fun JSONObject.number(k: String): Double? = if (has(k) && !isNull(k)) optDouble(k).takeIf { it.isFinite() } else null
+private fun Map<Long, Double>.byDay(): Map<LocalDate, Double> =
+    entries.groupBy { it.key.toDate() }.mapValues { (_, e) -> e.sumOf { it.value } }
+
+/** inexogy, früher Discovergy. Energie kommt in 10⁻¹⁰ kWh, Leistung in mW, Gasvolumen in Litern. */
+class Inexogy(user: String, password: String, private val base: HttpUrl = "https://api.inexogy.com/public/v1/".toHttpUrl()) : Source {
+    private val auth = Credentials.basic(user, password, Charsets.UTF_8)
+    private val name = "Inexogy"
+
+    private fun get(path: String, vararg q: Pair<String, String>): String {
+        val u = base.newBuilder().addPathSegment(path).apply { q.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
+        return call(Request.Builder().url(u).header("Authorization", auth).build(), name)
+    }
+
+    private fun raw() = parsing(name) { JSONArray(get("meters")).objects() }
+
+    override fun meters() = parsing(name) {
+        raw().mapNotNull { m ->
+            val serial = m.optString("fullSerialNumber").ifEmpty { m.optString("serialNumber") }
+            when (m.optString("measurementType")) {
+                "ELECTRICITY" -> RemoteMeter(m.getString("meterId"), "Stromzähler $serial", Kind.STROM, "kWh")
+                "GAS" -> RemoteMeter(m.getString("meterId"), "Gaszähler $serial", Kind.HEIZUNG, "m³")
+                else -> null
+            }
+        }
+    }
+
+    override fun fetch(meterId: String, since: LocalDate): Fetched = parsing(name) {
+        val meter = raw().firstOrNull { it.getString("meterId") == meterId } ?: throw ProviderException("Der Zähler ist im Inexogy-Konto nicht mehr vorhanden.")
+        val gas = meter.optString("measurementType") == "GAS"
+        val field = if (gas) "volume" else "energy"
+        val scale = if (gas) 1e3 else 1e10
+        val now = System.currentTimeMillis()
+        val start = since.startSec()
+        // Zwei Stunden Vorlauf, damit auch die erste Stunde einen Ausgangswert hat.
+        var from = maxOf((start - 7200) * 1000, meter.optLong("firstMeasurementTime", 0))
+        val points = sortedMapOf<Long, Double>()
+        while (from < now) {
+            val to = minOf(from + 30L * 86_400_000, now)
+            val a = JSONArray(get("readings", "meterId" to meterId, "from" to "$from", "to" to "$to", "fields" to field, "resolution" to "one_hour"))
+            for (r in a.objects()) r.getJSONObject("values").number(field)?.let { points[r.getLong("time") / 1000] = it / scale }
+            from = to
+        }
+        val last = JSONObject(get("last_reading", "meterId" to meterId))
+        val ts = last.getLong("time") / 1000
+        val v = last.getJSONObject("values")
+        // Der jüngste Stand ergänzt die laufende Stunde.
+        if (points.isEmpty() || ts > points.lastKey()) v.number(field)?.let { points[ts] = it / scale }
+        val hours = spreadHours(points.toList()).filterKeys { it >= start }
+        Fetched(hours, hours.byDay(), live = if (gas) null else v.number("power")?.let { it / 1000 to ts })
+    }
+}
+
+class Tibber(private val token: String, private val url: HttpUrl = "https://api.tibber.com/v1-beta/gql".toHttpUrl()) : Source {
+    private val name = "Tibber"
+
+    private fun query(q: String): JSONObject = parsing(name) {
+        val body = JSONObject().put("query", q).toString().toRequestBody("application/json".toMediaType())
+        val r = JSONObject(call(Request.Builder().url(url).header("Authorization", "Bearer $token").post(body).build(), name))
+        r.optJSONArray("errors")?.optJSONObject(0)?.let { throw ProviderException("Tibber: ${it.optString("message")}") }
+        r.getJSONObject("data").getJSONObject("viewer")
+    }
+
+    override fun meters() = parsing(name) {
+        query("{viewer{homes{id appNickname address{address1}}}}").getJSONArray("homes").objects().map { h ->
+            val n = if (h.isNull("appNickname")) "" else h.optString("appNickname")
+            RemoteMeter(h.getString("id"), n.ifBlank { h.optJSONObject("address")?.optString("address1").orEmpty().ifBlank { "Zuhause" } }, Kind.STROM, "kWh")
+        }
+    }
+
+    override fun fetch(meterId: String, since: LocalDate): Fetched = parsing(name) {
+        val days = (LocalDate.now().toEpochDay() - since.toEpochDay() + 1).coerceIn(2, 730)
+        val hoursBack = (days * 24).coerceAtMost(744)
+        val id = JSONObject.quote(meterId)
+        val h = query("{viewer{home(id:$id){d:consumption(resolution:DAILY,last:$days){nodes{from consumption}} h:consumption(resolution:HOURLY,last:$hoursBack){nodes{from consumption}}}}}")
+            .getJSONObject("home")
+        fun nodes(k: String) = h.optJSONObject(k)?.optJSONArray("nodes")?.objects().orEmpty()
+            .mapNotNull { n -> n.number("consumption")?.let { OffsetDateTime.parse(n.getString("from")) to it } }
+        val hours = nodes("h").associate { (t, v) -> t.toEpochSecond() to v }
+        val daily = nodes("d").associate { (t, v) -> t.toLocalDate() to v }
+        // Der älteste Tag der Stundenliste kann angeschnitten sein.
+        val fromHours = hours.byDay().let { m -> m - setOfNotNull(m.keys.minOrNull()) }
+        Fetched(hours, fromHours + daily)
+    }
+}
+
+/** Powerfox (poweropti). Strom und Gas liefern Tageswerte, Wasser und Wärme nur den aktuellen Zählerstand. */
+class Powerfox(user: String, password: String, private val base: HttpUrl = "https://backend.powerfox.energy/api/2.0/my/".toHttpUrl()) : Source {
+    private val auth = Credentials.basic(user, password, Charsets.UTF_8)
+    private val name = "Powerfox"
+
+    private fun get(path: String, vararg q: Pair<String, String>): String {
+        val u = base.newBuilder().addPathSegments(path).apply { q.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
+        val body = call(Request.Builder().url(u).header("Authorization", auth).build(), name)
+        // Powerfox verpackt manche Fehler in eine Antwort mit Status 200.
+        if (body.startsWith("{") && JSONObject(body).optInt("StatusCode", 0) >= 400)
+            throw ProviderException("Powerfox gibt für diesen Zähler keine Daten frei.")
+        return body
+    }
+
+    override fun meters() = parsing(name) {
+        JSONArray(get("all/devices")).objects().mapNotNull { d ->
+            val id = d.getString("DeviceId")
+            val n = d.optString("Name")
+            when (d.optInt("Division", -1)) {
+                0 -> RemoteMeter("S:$id", n.ifBlank { "Stromzähler" }, Kind.STROM, "kWh")
+                1, 2, 5 -> RemoteMeter("W:$id", n.ifBlank { "Wasserzähler" }, Kind.WASSER, "m³")
+                3 -> RemoteMeter("H:$id", n.ifBlank { "Wärmezähler" }, Kind.HEIZUNG, "kWh")
+                4 -> RemoteMeter("G:$id", n.ifBlank { "Gaszähler" }, Kind.HEIZUNG, "kWh")
+                else -> null
+            }
+        }
+    }
+
+    override fun fetch(meterId: String, since: LocalDate): Fetched = parsing(name) {
+        val type = meterId.substringBefore(':'); val id = meterId.substringAfter(':')
+        if (type == "W" || type == "H") {
+            val c = JSONObject(get("$id/current", "unit" to "kwh"))
+            val v = if (type == "H") c.number("KiloWattHour")
+            else listOfNotNull(c.number("CubicMeterCold"), c.number("CubicMeterWarm")).takeIf { it.isNotEmpty() }?.sum()
+            return@parsing Fetched(counter = v?.let { c.getLong("Timestamp") to it })
+        }
+        fun report(vararg q: Pair<String, String>): Map<Long, Double> {
+            val r = JSONObject(get("$id/report", *q))
+            val section = r.optJSONObject(if (type == "G") "Gas" else "Consumption") ?: return emptyMap()
+            return section.optJSONArray("ReportValues")?.objects().orEmpty().mapNotNull { e ->
+                e.number(if (type == "G") "ConsumptionKWh" else "Delta")?.let { e.getLong("Timestamp") to it }
+            }.toMap()
+        }
+        val today = LocalDate.now()
+        val days = HashMap<LocalDate, Double>()
+        var m = since.withDayOfMonth(1)
+        while (m <= today) {
+            days += report("year" to "${m.year}", "month" to "${m.monthValue}").byDay()
+            m = m.plusMonths(1)
+        }
+        val hours = listOf(today.minusDays(1), today).flatMap { d ->
+            report("year" to "${d.year}", "month" to "${d.monthValue}", "day" to "${d.dayOfMonth}").toList()
+        }.toMap()
+        val live = if (type == "S") JSONObject(get("$id/current", "unit" to "kwh")).let { c -> c.number("Watt")?.let { it to c.getLong("Timestamp") } } else null
+        Fetched(hours, days.filterKeys { it <= today }, live = live)
+    }
+}
+
+/** Home Assistant über die WebSocket-Schnittstelle; nutzt die Langzeitstatistik des Energie-Dashboards. */
+class HomeAssistant(url: String, private val token: String) : Source {
+    private val name = "Home Assistant"
+    private val base = (if ("://" in url) url else "http://$url").trim().trimEnd('/').toHttpUrlOrNull()
+        ?: throw ProviderException("Die Adresse von Home Assistant ist ungültig.")
+
+    private fun command(cmd: JSONObject): Any {
+        val q = LinkedBlockingQueue<Any>()
+        val ws = http.newWebSocket(Request.Builder().url(base.newBuilder().addPathSegments("api/websocket").build()).build(), object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) { q.put(text) }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { q.put(ProviderException("Home Assistant ist gerade nicht erreichbar.")) }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { q.put(ProviderException("Home Assistant hat die Verbindung beendet.")) }
+        })
+        try {
+            while (true) {
+                val m = when (val x = q.poll(60, TimeUnit.SECONDS)) {
+                    null -> throw ProviderException("Home Assistant antwortet nicht.")
+                    is Exception -> throw x
+                    else -> JSONObject(x as String)
+                }
+                when (m.optString("type")) {
+                    "auth_required" -> ws.send(JSONObject().put("type", "auth").put("access_token", token).toString())
+                    "auth_invalid" -> throw ProviderException("Home Assistant hat den Zugangstoken abgelehnt.")
+                    "auth_ok" -> ws.send(cmd.put("id", 1).toString())
+                    "result" -> {
+                        if (!m.optBoolean("success")) throw ProviderException("Home Assistant: ${m.optJSONObject("error")?.optString("message")}")
+                        return m.get("result")
+                    }
+                }
+            }
+        } finally { ws.cancel() }
+    }
+
+    override fun meters() = parsing(name) {
+        (command(JSONObject().put("type", "recorder/list_statistic_ids").put("statistic_type", "sum")) as JSONArray).objects().mapNotNull { s ->
+            val id = s.getString("statistic_id")
+            val n = if (s.isNull("name")) id else s.optString("name", id)
+            when (s.optString("unit_class")) {
+                "energy" -> RemoteMeter(id, n, null, "kWh")
+                "volume" -> RemoteMeter(id, n, null, "m³")
+                else -> null
+            }
+        }
+    }
+
+    private fun stats(id: String, from: LocalDate, period: String): Map<Long, Double> {
+        val r = command(
+            JSONObject().put("type", "recorder/statistics_during_period").put("start_time", from.atStartOfDay(zone).toOffsetDateTime().toString())
+                .put("statistic_ids", JSONArray().put(id)).put("period", period).put("types", JSONArray().put("change"))
+                .put("units", JSONObject().put("energy", "kWh").put("volume", "m³"))
+        ) as JSONObject
+        return r.optJSONArray(id)?.objects().orEmpty().mapNotNull { e -> e.number("change")?.let { e.getLong("start") / 1000 to maxOf(it, 0.0) } }.toMap()
+    }
+
+    override fun fetch(meterId: String, since: LocalDate): Fetched = parsing(name) {
+        val hours = stats(meterId, maxOf(since, LocalDate.now().minusDays(60)), "hour")
+        Fetched(hours, stats(meterId, since, "day").byDay() + hours.byDay())
+    }
+}

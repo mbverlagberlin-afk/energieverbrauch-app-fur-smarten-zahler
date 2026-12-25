@@ -1,0 +1,141 @@
+package de.onemultimedia.oneenergie
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.view.View
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
+import androidx.glance.appwidget.GlanceRemoteViews
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+import java.time.LocalDate
+import java.util.Random
+import kotlin.math.cos
+import kotlin.math.exp
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class, qualifiers = "de-w400dp-h860dp-xhdpi")
+class ScreenTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private val ctx: Context = ApplicationProvider.getApplicationContext()
+    private val dir = File("build/bilder").apply { mkdirs() }
+    @After fun close() = Db.reset()
+
+    private fun seed() {
+        val db = Db.get(ctx); val s = Settings(ctx); val r = Random(4); val today = LocalDate.now()
+        val con = db.addConnection(Provider.INEXOGY, "Inexogy", "x")
+        val m = db.addMeter(Kind.STROM, "Stromzähler 1ESY1160000000", "kWh", 1.0, con, "a")
+        val hours = HashMap<Long, Double>(); val days = HashMap<Long, Double>()
+        for (d in 0L..420L) {
+            val day = today.minusDays(d); val w = 1 + .25 * cos((day.dayOfYear - 15) / 58.0)
+            for (h in 0 until if (d == 0L) java.time.LocalTime.now().hour + 1 else 24) {
+                val v = w * (.12 + .5 * exp(-(h - 19.0) * (h - 19) / 8) + .25 * exp(-(h - 8.0) * (h - 8) / 4)) * (.6 + r.nextDouble() * .8)
+                hours[day.startSec() + h * 3600L] = v; days.merge(day.toEpochDay(), v, Double::plus)
+            }
+        }
+        db.putUsage(m, "H", hours); db.putUsage(m, "D", days); s.setLive(m, 342.0, System.currentTimeMillis() / 1000); s.setSynced(con, null)
+        val g = db.addMeter(Kind.HEIZUNG, "Gastherme", "m³", 10.3); val w = db.addMeter(Kind.WASSER, "Kaltwasser", "m³", 1.0)
+        var gv = 8123.0; var wv = 512.3
+        for (d in 420L downTo 0L step 14) {
+            val day = today.minusDays(d); val t = if (d == 0L) System.currentTimeMillis() / 1000 else day.atTime(12, 0).atZone(zone).toEpochSecond()
+            db.addReading(g, t, gv); db.addReading(w, t, wv)
+            gv += 14 * (3.2 + 2.8 * cos((day.dayOfYear - 15) / 58.0)); wv += 14 * (.18 + r.nextDouble() * .08)
+        }
+        s.setPrice(Kind.STROM, Price(.34, 12.0)); s.setPrice(Kind.HEIZUNG, Price(.11, 10.0)); s.setPrice(Kind.WASSER, Price(4.6, 5.0))
+    }
+
+    private fun save(b: Bitmap, n: String) = File(dir, "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    private fun shot(n: String) {
+        rule.waitForIdle()
+        val v = (rule.onAllNodes(isRoot()).onLast().fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view.rootView
+        rule.runOnUiThread { save(Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888).also { v.draw(android.graphics.Canvas(it)) }, n) }
+    }
+    private fun await(t: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test fun hell() {
+        seed(); rule.setContent { AppTheme(false) { Root() } }
+        await("Jetzt 342 W"); shot("1_tag")
+        rule.onNodeWithText("Monat").performClick(); await("Zusammen"); Thread.sleep(300); shot("2_monat")
+        rule.onNodeWithText("Strom").performClick(); await("Balken antippen"); shot("3_strom_monat")
+        rule.onNodeWithText("Jahr").performClick(); await("Januar"); shot("4_strom_jahr")
+        rule.onNodeWithText("Ablesen").performClick(); await("Fotografieren"); shot("5_ablesen")
+        rule.onNodeWithText("Kaltwasser").performClick(); await("m³ am")
+        rule.onNodeWithText("Zählerstand").performTextInput("3")
+        await("getauscht"); rule.onNodeWithText("Speichern").assertIsNotEnabled()
+        rule.onNodeWithText("Zählerstand").performTextReplacement("9999,5")
+        rule.onNodeWithText("Speichern").assertIsEnabled().performClick(); await("9999,5 m³")
+        rule.onNodeWithText("Einstellungen").performClick(); await("Smarte Zähler"); shot("6_einstellungen")
+        
+    }
+
+    @Test fun dunkel() {
+        seed(); rule.setContent { AppTheme(true) { Root() } }
+        await("Jetzt 342 W"); rule.onNodeWithText("Woche").performClick(); await("KW"); Thread.sleep(300); shot("8_dunkel_woche")
+        rule.onNodeWithText("Wasser").performScrollTo().performClick(); await("Balken antippen"); shot("9_dunkel_wasser")
+    }
+
+    @Test fun leer() {
+        rule.setContent { AppTheme(false) { Root() } }
+        await("Womit"); shot("0_start")
+        rule.onNodeWithText("Zähler von Hand ablesen").performClick(); await("Neuer Zähler")
+    }
+
+    @Test fun anmelden() {
+        rule.setContent { AppTheme(false) { SettingsScreen() } }
+        await("Smarte Zähler"); rule.onNodeWithText("Inexogy (Discovergy)").performClick(); await("Inexogy-Portal")
+        rule.onNodeWithText("Verbinden").assertIsNotEnabled()
+        rule.onNodeWithText("E-Mail").performClick().performTextInput("a@b.de"); rule.onNodeWithText("Passwort").performClick().performTextInput("geheim")
+        rule.onNodeWithText("Verbinden").assertIsEnabled(); shot("7_verbinden")
+        rule.onNodeWithContentDescription("Zurück").performClick(); await("Smarte Zähler")
+    }
+
+    @Test fun neuerGaszaehler() {
+        rule.setContent { AppTheme(false) { ReadingScreen() } }
+        await("Neuer Zähler"); rule.onNodeWithText("Neuer Zähler", substring = true).performClick(); await("Anlegen")
+        rule.onNodeWithText("Heizung").performClick(); rule.onNodeWithText("Gas m³").performClick()
+        rule.onNodeWithText("Name").performClick().performTextInput("Therme"); shot("0_neuer_zaehler")
+        rule.onNodeWithText("Anlegen").performScrollTo().performClick(); await("Fotografieren"); rule.onNodeWithText("Therme").assertExists()
+        assertEquals(10.0, Db.get(ctx).meters().single().factor, 0.0)
+    }
+
+    @OptIn(ExperimentalGlanceRemoteViewsApi::class)
+    private fun widget(n: String, w: Int, h: Int, content: @Composable () -> Unit) {
+        val rv = runBlocking { GlanceRemoteViews().compose(ctx, DpSize(w.dp, h.dp), content = content) }.remoteViews
+        rule.runOnUiThread {
+            val a = rule.activity; val d = ctx.resources.displayMetrics.density
+            val v = rv.apply(a, FrameLayout(a))
+            v.measure(View.MeasureSpec.makeMeasureSpec((w * d).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((h * d).toInt(), View.MeasureSpec.EXACTLY))
+            v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+            val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(b); c.clipPath(android.graphics.Path().apply { addRoundRect(0f, 0f, v.width.toFloat(), v.height.toFloat(), 22 * d, 22 * d, android.graphics.Path.Direction.CW) })
+            v.draw(c); save(b, n)
+        }
+    }
+
+    @Test fun widgets() {
+        seed()
+        widget("w_overview", 340, 150) { OverviewContent(Period.MONAT) }
+        widget("w_strom", 170, 170) { KindContent(Kind.STROM) }
+        widget("w_heizung", 170, 170) { KindContent(Kind.HEIZUNG) }
+        widget("w_wasser", 170, 170) { KindContent(Kind.WASSER) }
+        widget("w_klein", 130, 110) { KindContent(Kind.STROM) }
+        RuntimeEnvironment.setQualifiers("+night")
+        widget("w_dunkel", 340, 150) { OverviewContent(Period.TAG) }
+        widget("w_dunkel_strom", 170, 170) { KindContent(Kind.STROM) }
+    }
+}

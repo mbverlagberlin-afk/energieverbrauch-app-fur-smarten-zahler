@@ -1,0 +1,220 @@
+package de.onemultimedia.oneenergie
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+@Composable
+fun CardBox(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) =
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(LocalPalette.current.card).padding(16.dp), Arrangement.spacedBy(10.dp), content = content)
+
+@Composable
+fun Title(t: String) = Text(t, Modifier.padding(vertical = 13.dp), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+
+/** Eingaben stehen auf einer eigenen Seite. In Dialogfenstern blieb die App beim Tippen in Textfelder stehen. */
+@Composable
+fun FormPage(title: String, onClose: () -> Unit, form: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit, action: @Composable () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onClose)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClose) { Icon(painterResource(R.drawable.i_arrow_back), "Zurück") }
+            Title(title)
+        }
+        CardBox { form(); action() }
+    }
+}
+
+@Composable
+fun NumberField(value: String, onChange: (String) -> Unit, label: String, suffix: String, modifier: Modifier = Modifier) =
+    OutlinedTextField(value, onChange, modifier, label = { Text(label) }, suffix = { Text(suffix) }, singleLine = true,
+        isError = value.isNotBlank() && parseNumber(value) == null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+
+@Composable
+fun ReadingScreen() {
+    val meters = loaded { Db.get(it).meters().filter { m -> m.manual } }
+    var chosen by rememberSaveable { mutableStateOf<Long?>(null) }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    if (adding) { NewMeterPage({ adding = false }) { chosen = it; adding = false }; return }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
+        Title("Zähler ablesen")
+        if (meters == null) return@Column
+        val meter = meters.firstOrNull { it.id == chosen } ?: meters.firstOrNull()
+        if (meter == null) Text("Lege zuerst einen Zähler an, zum Beispiel für Wasser oder Heizung.", color = LocalPalette.current.ink2)
+        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            meters.forEach { m ->
+                FilterChip(m.id == meter?.id, { chosen = m.id }, { Text(m.name) }, leadingIcon = { Icon(painterResource(m.kind.icon), null, Modifier.size(18.dp), tint = LocalPalette.current.of(m.kind)) })
+            }
+            OutlinedButton({ adding = true }) { Icon(painterResource(R.drawable.i_add), null, Modifier.size(18.dp)); Text(" Neuer Zähler") }
+        }
+        if (meter != null) androidx.compose.runtime.key(meter.id) { ReadingForm(meter) }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun ReadingForm(meter: Meter) {
+    val ctx = LocalContext.current; val c = LocalPalette.current; val scope = rememberCoroutineScope()
+    val readings = loaded(meter.id) { Db.get(it).readings(meter.id) } ?: return
+    var text by rememberSaveable { mutableStateOf("") }
+    var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    var picking by remember { mutableStateOf(false) }
+    var note by rememberSaveable { mutableStateOf<String?>(null) }
+    var swapped by rememberSaveable { mutableStateOf(false) }
+    val photo = remember { File(ctx.cacheDir, "fotos/zaehler.jpg") }
+    val date = LocalDate.parse(day)
+    // Heute mit Uhrzeit, frühere Tage mittags.
+    val ts = if (date == LocalDate.now()) System.currentTimeMillis() / 1000 else date.atTime(12, 0).atZone(zone).toEpochSecond()
+    val before = readings.lastOrNull { it.ts <= ts }
+    val after = readings.firstOrNull { it.ts > ts }
+
+    fun recognise(uri: Uri) {
+        note = "Zählerstand wird gelesen …"
+        scope.launch {
+            note = try {
+                val v = Ocr.read(ctx, uri, meter, before?.value)
+                if (v == null) "Auf dem Foto war kein Zählerstand zu erkennen. Bitte näher herangehen oder eintippen."
+                else { text = plain(v); "Vom Foto gelesen. Bitte mit dem Zähler vergleichen." }
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { "Das Foto konnte nicht gelesen werden. Bitte den Stand eintippen."
+            } finally { photo.delete() }
+        }
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) recognise(Uri.fromFile(photo)) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(::recognise) }
+
+    val value = parseNumber(text)
+    val lower = value != null && before != null && value < before.value
+    val higher = value != null && after != null && value > after.value
+    CardBox {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button({
+                photo.parentFile?.mkdirs()
+                try { camera.launch(FileProvider.getUriForFile(ctx, "de.onemultimedia.oneenergie.files", photo)) }
+                catch (e: android.content.ActivityNotFoundException) { note = "Auf diesem Gerät wurde keine Kamera-App gefunden." }
+            }, Modifier.weight(1f)) { Icon(painterResource(R.drawable.i_photo_camera), null, Modifier.size(20.dp)); Text(" Fotografieren") }
+            OutlinedButton({ gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Aus Galerie") }
+        }
+        note?.let { Text(it, color = c.ink2, fontSize = 14.sp) }
+        NumberField(text, { text = it; swapped = false }, "Zählerstand", meter.unit, Modifier.fillMaxWidth())
+        before?.let { Text("Davor: ${plain(it.value)} ${meter.unit} am ${it.ts.toDate().format(de("d. MMM yyyy"))}", color = c.ink2, fontSize = 14.sp) }
+        TextButton({ picking = true }) { Text("Abgelesen: ${Period.TAG.label(date)}") }
+        if (lower) Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(swapped, { swapped = it }); Text("Der Stand ist niedriger als davor. Der Zähler wurde getauscht.", fontSize = 14.sp)
+        }
+        if (higher) Text("Am ${after!!.ts.toDate().format(de("d. MMM"))} war der Stand schon niedriger. Bitte Wert oder Datum prüfen.", color = c.error, fontSize = 14.sp)
+        Button({
+            val v = value ?: return@Button
+            scope.launch(Dispatchers.IO) { Db.get(ctx).addReading(meter.id, ts, v); Sync.refreshWidgets(ctx) }
+            text = ""; note = "Gespeichert."; swapped = false
+        }, Modifier.fillMaxWidth(), enabled = value != null && !higher && (!lower || swapped)) { Text("Speichern") }
+    }
+    if (readings.isNotEmpty()) CardBox {
+        Text("Bisherige Ablesungen", fontWeight = FontWeight.SemiBold)
+        readings.asReversed().take(50).forEachIndexed { i, r ->
+            if (i > 0) HorizontalDivider(color = c.line)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(r.ts.toDate().format(de("d. MMM yyyy")), Modifier.weight(1f))
+                Text("${plain(r.value)} ${meter.unit}", fontWeight = FontWeight.SemiBold)
+                IconButton({ scope.launch(Dispatchers.IO) { Db.get(ctx).deleteReading(r.id); Sync.refreshWidgets(ctx) } }) { Icon(painterResource(R.drawable.i_delete), "Ablesung löschen", tint = c.ink2) }
+            }
+        }
+    }
+    if (picking) DayPicker(date, { picking = false }) { day = it.toString(); picking = false }
+}
+
+fun plain(v: Double): String = java.text.DecimalFormat("0.###", java.text.DecimalFormatSymbols(java.util.Locale.GERMANY)).format(v)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DayPicker(day: LocalDate, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
+    val s = rememberDatePickerState(day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), selectableDates = object : SelectableDates {
+        override fun isSelectableDate(utcTimeMillis: Long) = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate() <= LocalDate.now()
+    })
+    DatePickerDialog(onClose, { TextButton({ s.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) } }) { Text("Übernehmen") } }) { DatePicker(s) }
+}
+
+@Composable
+private fun NewMeterPage(onClose: () -> Unit, onAdded: (Long) -> Unit) {
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    var kind by remember { mutableStateOf(Kind.WASSER) }
+    var name by remember { mutableStateOf("") }
+    var unit by remember { mutableStateOf("kWh") }
+    var gas by remember { mutableStateOf("10") }
+    val isGas = kind == Kind.HEIZUNG && unit == "m³"
+    val factor = parseNumber(gas)?.takeIf { it > 0 }
+    FormPage("Neuer Zähler", onClose, form = {
+            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) { Kind.entries.forEach { k -> FilterChip(k == kind, { kind = k }, { Text(k.title) }) } }
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, placeholder = { Text(if (kind == Kind.WASSER) "Kaltwasser Bad" else kind.title) }, singleLine = true)
+            if (kind == Kind.HEIZUNG) {
+                Text("Was zeigt der Zähler an?", fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("kWh" to "kWh", "MWh" to "MWh", "m³" to "Gas m³").forEach { (u, t) -> FilterChip(u == unit, { unit = u }, { Text(t) }) }
+                }
+            }
+            if (isGas) {
+                NumberField(gas, { gas = it }, "Umrechnung", "kWh je m³")
+                Text("Steht auf der Gasrechnung als Brennwert × Zustandszahl, meist zwischen 9 und 11.", fontSize = 13.sp)
+            }
+    }) {
+        Button({
+            val u = when (kind) { Kind.STROM -> "kWh"; Kind.WASSER -> "m³"; Kind.HEIZUNG -> unit }
+            val f = if (isGas) factor!! else if (u == "MWh") 1000.0 else 1.0
+            scope.launch { onAdded(kotlinx.coroutines.withContext(Dispatchers.IO) { Db.get(ctx).addMeter(kind, name.trim().ifEmpty { kind.title }, u, f) }) }
+        }, enabled = !isGas || factor != null) { Text("Anlegen") }
+    }
+}

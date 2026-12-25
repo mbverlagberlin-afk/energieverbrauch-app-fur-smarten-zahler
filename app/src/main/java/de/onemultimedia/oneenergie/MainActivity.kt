@@ -1,0 +1,72 @@
+package de.onemultimedia.oneenergie
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import java.time.LocalDate
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { AppTheme { Root() } }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Db.changed()
+        Sync.now(this)
+        Updater.search(this, manual = false)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Sync.refreshWidgets(this)
+    }
+}
+
+@Composable
+fun Root() {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var detail by rememberSaveable { mutableStateOf<Kind?>(null) }
+    var period by rememberSaveable { mutableStateOf(Period.TAG) }
+    // null heißt „heute“, damit die App nach Mitternacht nicht beim alten Tag stehen bleibt.
+    var day by rememberSaveable { mutableStateOf<String?>(null) }
+    val version by Db.version.collectAsState()
+    val anchor = remember(day, version) { day?.let(LocalDate::parse) ?: LocalDate.now() }
+    BackHandler(tab != 0 || detail != null) { if (tab != 0) tab = 0 else detail = null }
+    Scaffold(bottomBar = {
+        NavigationBar {
+            listOf("Übersicht" to R.drawable.i_bar_chart, "Ablesen" to R.drawable.i_speed, "Einstellungen" to R.drawable.i_settings).forEachIndexed { i, (t, icon) ->
+                NavigationBarItem(tab == i, { if (tab == i) detail = null; tab = i }, { Icon(painterResource(icon), null) }, label = { Text(t) })
+            }
+        }
+    }) { pad ->
+        Box(Modifier.padding(pad)) {
+            when (tab) {
+                0 -> UsageScreen(detail, period, anchor, { detail = it }, { period = it }, { d -> day = d.toString().takeIf { d != LocalDate.now() } }, { tab = it })
+                1 -> ReadingScreen()
+                else -> SettingsScreen()
+            }
+        }
+    }
+}
