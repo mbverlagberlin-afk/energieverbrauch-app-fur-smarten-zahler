@@ -71,7 +71,11 @@ try:
         print('Medienliste:', sh('content query --uri content://media/external/images/media --projection _data:mime_type:date_modified'))
     time.sleep(1); tap('Ablesen'); tap('Neuer Zähler'); wait('Anlegen'); tap('Name'); sh('input text Kaltwasser'); sh('input keyevent 111'); time.sleep(1); shot('6_neuer_zaehler'); tap('Anlegen')
     wait('Aus Galerie'); tap('Aus Galerie'); time.sleep(5); shot('7_auswahl')
-    pick = [b for x, b, a in nodes() if x.startswith(('Photo taken', 'zaehler.jpg')) or a.get('resource-id', '').endswith(('icon_thumbnail', 'item_root'))]
+    def photos(): return [b for x, b, a in nodes() if x.startswith(('Photo taken', 'zaehler')) or a.get('resource-id', '').endswith(('icon_thumbnail', 'item_root'))]
+    pick = photos()
+    if not pick and 'Show roots' in texts():
+        # Android 10: „Zuletzt verwendet“ bleibt im Emulator leer, also über den Ordner gehen.
+        tap('Show roots'); print('Orte:', texts()); tap('Images', last=True); tap('Pictures', last=True); time.sleep(3); shot('7_ordner'); pick = photos()
     if not pick: fail('Das Testfoto ist nicht in der Auswahl')
     b = pick[0]; sh(f'input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}')
     t = wait('Vom Foto', 60); shot('8_foto')
