@@ -63,7 +63,13 @@ try:
 
     adb('push', os.path.join(HERE, 'zaehler.jpg'), '/storage/emulated/0/Pictures/zaehler.jpg')
     sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///storage/emulated/0/Pictures/zaehler.jpg')
-    time.sleep(3); tap('Ablesen'); tap('Neuer Zähler'); wait('Anlegen'); tap('Name'); sh('input text Kaltwasser'); sh('input keyevent 111'); time.sleep(1); shot('6_neuer_zaehler'); tap('Anlegen')
+    time.sleep(3)
+    # Android 10 nimmt die Datei auf diesem Weg nicht auf, dann direkt in die Medienliste eintragen.
+    if 'zaehler.jpg' not in sh('content query --uri content://media/external/images/media --projection _data'):
+        print(sh('content insert --uri content://media/external/images/media --bind _data:s:/storage/emulated/0/Pictures/zaehler.jpg '
+                 f'--bind _display_name:s:zaehler.jpg --bind mime_type:s:image/jpeg --bind date_modified:l:{int(time.time())}'))
+        print('Medienliste:', sh('content query --uri content://media/external/images/media --projection _data:mime_type:date_modified'))
+    time.sleep(1); tap('Ablesen'); tap('Neuer Zähler'); wait('Anlegen'); tap('Name'); sh('input text Kaltwasser'); sh('input keyevent 111'); time.sleep(1); shot('6_neuer_zaehler'); tap('Anlegen')
     wait('Aus Galerie'); tap('Aus Galerie'); time.sleep(5); shot('7_auswahl')
     pick = [b for x, b, a in nodes() if x.startswith(('Photo taken', 'zaehler.jpg')) or a.get('resource-id', '').endswith(('icon_thumbnail', 'item_root'))]
     if not pick: fail('Das Testfoto ist nicht in der Auswahl')
