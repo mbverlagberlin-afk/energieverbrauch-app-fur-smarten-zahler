@@ -75,7 +75,14 @@ try:
     pick = photos()
     if not pick and 'Show roots' in texts():
         # Android 10: „Zuletzt verwendet“ bleibt im Emulator leer, also über den Ordner gehen.
-        tap('Show roots'); print('Orte:', texts()); tap('Images', last=True); tap('Pictures', last=True); time.sleep(3); shot('7_ordner'); pick = photos()
+        tap('Show roots'); print('Orte:', texts())
+        # Die Orte laden nach. Fehlt „Images“, die Leiste schließen und neu öffnen.
+        for _ in range(6):
+            if 'Images' in texts(): break
+            time.sleep(8)
+            if 'Images' not in texts(): sh('input tap 1000 1200'); time.sleep(2); tap('Show roots')
+        tap('Images', last=True); tap('Pictures', last=True); time.sleep(3)
+        shot('7_ordner'); pick = photos()
     if not pick: fail('Das Testfoto ist nicht in der Auswahl')
     b = pick[0]; sh(f'input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}')
     t = wait('Vom Foto', 60); shot('8_foto')
