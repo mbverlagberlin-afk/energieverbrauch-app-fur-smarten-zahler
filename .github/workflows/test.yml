@@ -1,0 +1,56 @@
+name: Test
+
+# Jeder Stand wird gebaut und auf echten Android-Versionen durchgespielt.
+# Der Signaturschlüssel wird hier nicht gebraucht: getestet wird die Debug-Version, veröffentlicht wird nichts.
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew testDebugUnitTest assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: app/build/outputs/apk/debug/app-debug.apk }
+
+  android:
+    needs: bauen
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 34, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk }
+      - name: Beschleunigung für den Emulator freigeben
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: python3 -u test/android.py app-debug.apk 2>&1 | tee ergebnis.txt; grep -q "ALLES BESTANDEN" ergebnis.txt
+      - name: Ergebnis als Hinweis anzeigen
+        if: always()
+        run: |
+          T="$(tail -c 3500 ergebnis.txt | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')"
+          echo "::notice title=Android ${{ matrix.api }}::$T"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "bilder-${{ matrix.api }}", path: test/out }

@@ -1,0 +1,77 @@
+"""Spielt die App auf einem Emulator durch: anmelden, Daten abholen, Zähler anlegen, Foto ablesen.
+Aufruf: python3 test/android.py app-debug.apk  (braucht adb und node)"""
+import os, re, subprocess, sys, time
+
+P = 'de.onemultimedia.oneenergie'
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, 'out'); os.makedirs(OUT, exist_ok=True)
+
+def adb(*a, **k): return subprocess.run(['adb', *a], capture_output=True, timeout=120, **k).stdout
+def sh(c): return adb('shell', c).decode(errors='replace')
+
+def nodes():
+    x = sh('uiautomator dump /sdcard/u.xml >/dev/null 2>&1; cat /sdcard/u.xml; rm -f /sdcard/u.xml')
+    out = []
+    for n in re.findall(r'<node [^>]*>', x):
+        at = dict(re.findall(r'([\w-]+)="([^"]*)"', n))
+        out.append((at.get('text') or at.get('content-desc') or '', [int(v) for v in re.findall(r'\d+', at.get('bounds', '0'))], at))
+    return out
+def texts(): return [t for t, _, _ in nodes() if t]
+
+def shot(name): open(os.path.join(OUT, name + '.png'), 'wb').write(adb('exec-out', 'screencap', '-p'))
+
+def fail(msg):
+    shot('fehler'); log = adb('logcat', '-d', '-t', '400').decode(errors='replace')
+    open(os.path.join(OUT, 'logcat.txt'), 'w').write(log)
+    raise SystemExit(f'FEHLER: {msg}\nSichtbar: {texts()}\n' + adb('logcat', '-d', '-b', 'crash').decode(errors='replace')[-3000:])
+
+def wait(text, secs=60):
+    end = time.time() + secs
+    while time.time() < end:
+        t = texts()
+        if any("isn't responding" in x and 'OneEnergie' in x for x in t): fail('Die App reagiert nicht mehr')
+        if 'Wait' in t: tap('Wait')
+        if any(text in x for x in t): print('ok:', text, flush=True); return t
+        time.sleep(1)
+    fail(f'„{text}“ ist nicht erschienen')
+
+def tap(text, last=False, secs=20):
+    end = time.time() + secs
+    while time.time() < end:
+        f = [b for t, b, _ in nodes() if len(b) == 4 and (t.strip() == text or t.startswith(text + ' '))]
+        if f:
+            b = f[-1 if last else 0]; sh(f'input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}'); time.sleep(.7); return
+        time.sleep(1)
+    fail(f'„{text}“ ist nicht zum Antippen da')
+
+ha = subprocess.Popen(['node', os.path.join(HERE, 'homeassistant.mjs')], stdout=sys.stdout)
+try:
+    adb('reverse', 'tcp:8123', 'tcp:8123')
+    adb('uninstall', P)
+    r = adb('install', '-r', sys.argv[1]).decode()
+    if 'Success' not in r: raise SystemExit('Installation fehlgeschlagen: ' + r)
+    sh(f'am start -n {P}/.MainActivity'); wait('Womit'); shot('1_start')
+
+    tap('Stromzähler verbinden'); wait('Smarte Zähler'); tap('Home Assistant'); wait('Adresse')
+    tap('http://homeassistant.local:8123'); sh('input keyevent 123; input keyevent ' + ' '.join(['67'] * 40)); sh('input text http://127.0.0.1:8123')
+    sh('input keyevent 61'); sh('input text test'); shot('2_anmelden'); sh('input keyevent 111'); time.sleep(1)
+    tap('Verbinden'); wait('Netzbezug'); tap('Strom'); tap('Wasser'); shot('3_zaehler'); tap('Übernehmen')
+    wait('Zuletzt abgeholt'); tap('Übersicht'); tap('Monat'); t = wait('Mein Verbrauch'); time.sleep(3); t = texts(); shot('4_monat')
+    # Der Testserver liefert Strom und Wasser, beides muss als Zahl ankommen.
+    if sum(bool(re.fullmatch(r'[\d.,]+', x)) for x in t) < 2: fail('Verbrauchswerte fehlen')
+    tap('Jahr'); time.sleep(2); tap('Strom'); wait('Balken antippen'); shot('5_strom_jahr')
+
+    adb('push', os.path.join(HERE, 'zaehler.jpg'), '/sdcard/Pictures/zaehler.jpg')
+    sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/zaehler.jpg')
+    tap('Ablesen'); tap('Neuer Zähler'); wait('Anlegen'); tap('Name'); sh('input text Kaltwasser'); sh('input keyevent 111'); time.sleep(1); shot('6_neuer_zaehler'); tap('Anlegen')
+    wait('Aus Galerie'); tap('Aus Galerie'); time.sleep(5); shot('7_auswahl')
+    pick = [b for x, b, a in nodes() if x.startswith(('Photo taken', 'zaehler.jpg')) or a.get('resource-id', '').endswith(('icon_thumbnail', 'item_root'))]
+    if not pick: fail('Das Testfoto ist nicht in der Auswahl')
+    b = pick[0]; sh(f'input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}')
+    t = wait('Vom Foto', 60); shot('8_foto')
+    if '123,456' not in ' '.join(t): fail('Zählerstand 123,456 nicht erkannt')
+    tap('Speichern'); wait('Gespeichert'); wait('Bisherige Ablesungen'); shot('9_gespeichert')
+    if P in adb('logcat', '-d', '-b', 'crash').decode(errors='replace'): fail('Absturz im Protokoll')
+    print('ALLES BESTANDEN')
+finally:
+    ha.terminate()
