@@ -22,9 +22,9 @@ Paketname `de.onemultimedia.oneenergie` stammt vom früheren Namen OneEnergie un
 Ohne sie lassen sich installierte Apps nicht mehr aktualisieren.
 
 ## Neue Version veröffentlichen
-Die App sucht unter `github.com/mbverlagberlin-afk/energieverbrauch-app-fur-smarten-zahler` nach der neuesten Veröffentlichung (alle zwölf Stunden beim Öffnen und per Knopf).
-`versionCode` und `versionName` erhöhen, mit demselben Schlüssel bauen und als Release mit Tag `v1.2.0` samt APK veröffentlichen.
-Das Repository muss öffentlich sein.
+Die App liest `latest.json` im Zweig `updates` dieses Repositorys (alle zwölf Stunden beim Öffnen und per Knopf). Dort liegt auch die APK.
+`versionCode` und `versionName` in `app/build.gradle.kts` erhöhen, auf `main` bringen, die Tests abwarten und dann `tools/veroeffentlichen.sh` ausführen.
+Das Skript baut mit dem Signaturschlüssel und ersetzt den Inhalt des Zweigs. Das Repository muss öffentlich bleiben.
 
 ## Fremde Bestandteile
 Symbole `i_*.xml`: Material Icons von Google, Apache-Lizenz 2.0

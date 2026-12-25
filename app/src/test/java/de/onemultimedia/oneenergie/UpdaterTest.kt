@@ -46,6 +46,15 @@ class UpdaterTest {
         assertThrows(IOException::class.java) { Updater.find(server.url("/").toString(), "1.0.0") }
     }
 
+    /** Prüft die echte Veröffentlichung, nur mit gesetzter Umgebungsvariable LIVE_UPDATE. */
+    @Test fun veroeffentlichteVersion() {
+        Assume.assumeTrue(System.getenv("LIVE_UPDATE") != null)
+        val u = Updater.find(BuildConfig.UPDATE_API, "1.0.0")!!
+        assertEquals(BuildConfig.VERSION_NAME, u.version); assertNotNull(u.sha256)
+        val f = File.createTempFile("update", ".apk"); Updater.download(u, f) {}
+        assertTrue(f.length() > 20_000_000); assertNull(Updater.find(BuildConfig.UPDATE_API, BuildConfig.VERSION_NAME))
+    }
+
     @Test fun hinweisInDerUebersicht() {
         Updater.available.value = Update("9.0.0", "https://e/a.apk", null)
         rule.setContent { AppTheme(false) { Root() } }

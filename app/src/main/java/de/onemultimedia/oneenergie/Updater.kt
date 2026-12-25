@@ -24,7 +24,7 @@ import java.security.MessageDigest
 
 data class Update(val version: String, val url: String, val sha256: String?)
 
-/** Fragt GitHub nach der neuesten Version, prüft die geladene APK und übergibt sie an Android. */
+/** Fragt im Zweig „updates“ auf GitHub nach der neuesten Version (Aufbau wie bei GitHub-Releases), prüft die geladene APK und übergibt sie an Android. */
 object Updater {
     /** Gefundene neuere Version, sonst null. */
     val available = MutableStateFlow<Update?>(null)
