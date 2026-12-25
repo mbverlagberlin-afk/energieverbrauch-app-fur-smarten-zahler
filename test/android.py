@@ -79,6 +79,16 @@ try:
     # Die Dateiauswahl merkt sich ihre Orte, nach dem neuen Foto muss sie frisch starten.
     for d in ('com.android.documentsui', 'com.google.android.documentsui', 'com.android.providers.media'): sh('am force-stop ' + d)
     time.sleep(1); tap('Ablesen'); tap('Neuer Zähler'); wait('Anlegen'); tap('Name'); sh('input text Kaltwasser'); sh('input keyevent 111'); time.sleep(1); shot('6_neuer_zaehler'); tap('Anlegen')
+    # Eigene Kamera: öffnen, Licht, Foto. Das Bild des Emulators zeigt keinen Zähler, es zählt nur, dass alles durchläuft.
+    wait('Aus Galerie'); sh(f'pm grant {P} android.permission.CAMERA'); tap('Fotografieren'); wait('Halte nur den'); time.sleep(4); tap('Licht einschalten'); time.sleep(2); shot('7_kamera')
+    t = texts(); print('Licht:', [x for x in t if 'Licht' in x])
+    if any('kein Licht' in x for x in t): tap('Weiter')
+    elif not any('Licht ausschalten' in x for x in t): fail('Der Licht-Knopf reagiert nicht')
+    tap('Ablesen'); wait('Zählerstand', 60); t = wait('Aus Galerie', 60)
+    end = time.time() + 40
+    while time.time() < end and not any(x.startswith(('Auf dem Foto', 'Vom Foto', 'Welche Zahl')) for x in t): time.sleep(1); t = texts()
+    print('Kamera:', [x for x in t if 'Foto' in x or 'Welche' in x])
+    if not any(x.startswith(('Auf dem Foto', 'Vom Foto', 'Welche Zahl')) for x in t): fail('Die Kamera hat kein Ergebnis geliefert')
     wait('Aus Galerie'); tap('Aus Galerie'); time.sleep(5); shot('7_auswahl')
     def photos(): return [b for x, b, a in nodes() if x.startswith(('Photo taken', 'zaehler')) or a.get('resource-id', '').endswith(('icon_thumbnail', 'item_root'))]
     pick = photos()
@@ -98,6 +108,7 @@ try:
     if '123,456' not in ' '.join(t): fail('Zählerstand 123,456 nicht erkannt')
     tap('Speichern'); wait('Gespeichert'); wait('Bisherige Ablesungen'); shot('9_gespeichert')
     if P in adb('logcat', '-d', '-b', 'crash').decode(errors='replace'): fail('Absturz im Protokoll')
+    print('Google-Versand:', re.findall(r"Transport backend '[^']*' is not registered", adb('logcat', '-d').decode(errors='replace'))[:1] or 'kein Hinweis im Protokoll')
     print('ALLES BESTANDEN')
 finally:
     ha.terminate()

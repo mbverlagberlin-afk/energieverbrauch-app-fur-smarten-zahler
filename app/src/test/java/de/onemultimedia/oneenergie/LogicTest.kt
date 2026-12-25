@@ -85,14 +85,39 @@ class LogicTest {
         assertEquals("120" to "Liter", amount(Kind.WASSER, .12))
     }
 
+    /** Setzt eine Zeile in einzelne Wörter mit ihrer Lage um. */
+    private fun row(text: String, h: Int, y: Int, x: Int = 100): List<Ocr.Word> {
+        var l = x
+        return text.split(' ').map { w -> val r = l + (w.length * h * .6).toInt(); Ocr.Word(w, l, y, r, y + h).also { l = r + h / 2 } }
+    }
+
     @Test fun fotoErkennung() {
         // Acht Rollen ohne Komma, dazu Seriennummer und Einheit
-        val water = listOf("00123456" to 60, "8SEN0112345678" to 20, "m³" to 30, "Qn 2,5" to 15)
-        assertEquals(123.456, Ocr.pick(water, "m³", null)!!, 1e-9)
-        assertEquals(123.456, Ocr.pick(water, "m³", 120.0)!!, 1e-9)
-        assertEquals(14523.7, Ocr.pick(listOf("14523,7 kWh" to 40, "1.8.0" to 20), "kWh", 14400.0)!!, 1e-9)
-        assertEquals(14523.0, Ocr.pick(listOf("0 1 4 5 2 3" to 40), "kWh", 14400.0)!!, 1e-9)
-        assertNull(Ocr.pick(listOf("Wasserzähler" to 40), "m³", null))
+        val water = row("00123456", 60, 200) + row("8SEN0112345678", 20, 50) + row("m³", 30, 300) + row("Qn 2,5", 15, 400)
+        assertEquals(123.456, Ocr.pick(water, "m³", null).best!!, 1e-9)
+        assertEquals(123.456, Ocr.pick(water, "m³", 120.0).best!!, 1e-9)
+        assertEquals(12.345, Ocr.pick(row("00012345", 60, 200), "m³", null).best!!, 1e-9)
+        assertEquals(14523.7, Ocr.pick(row("14523,7 kWh", 40, 200) + row("1.8.0", 20, 200, 20), "kWh", 14400.0).best!!, 1e-9)
+        assertEquals(14523.0, Ocr.pick(row("O 1 4 5 2 3", 40, 200), "kWh", 14400.0).best!!, 1e-9)
+        assertTrue(Ocr.pick(row("Wasserzähler", 40, 200), "m³", null).choices.isEmpty())
+    }
+
+    @Test fun fotoNimmtNichtDieZaehlernummer() {
+        // Nummer größer gedruckt als die Anzeige, mit und ohne Beschriftung
+        for (nr in listOf("Zähler-Nr. 40123456", "Nr. 4012345", "1 ESY 1160 0123", "40123456")) {
+            val e = row(nr, 50, 50) + row("1.8.0 014523 kWh", 40, 300) + row("10000 Imp/kWh 230 V 50 Hz 2019", 18, 500)
+            assertEquals(nr, 14523.0, Ocr.pick(e, "kWh", null).best!!, 1e-9)
+            assertEquals(nr, 14523.0, Ocr.pick(e, "kWh", 14100.0).best!!, 1e-9)
+        }
+        val gas = row("Nr. 40123456", 60, 50) + row("0 9 5 5 5 4 1 1", 60, 300) + row("m³", 40, 420)
+        assertEquals(9555.411, Ocr.pick(gas, "m³", null).best!!, 1e-9)
+        assertEquals(9555.411, Ocr.pick(gas, "m³", 9478.0).best!!, 1e-9)
+        // Nur die Nummer im Bild: nichts übernehmen, höchstens zur Auswahl anbieten
+        assertNull(Ocr.pick(row("Nr. 40123456", 60, 50), "kWh", null).best)
+        assertNull(Ocr.pick(row("40123456", 60, 50), "kWh", null, framed = true).best)
+        assertEquals(listOf(40123456.0), Ocr.pick(row("40123456", 60, 50), "kWh", null).choices)
+        // Passt eine kleinere Zahl zum letzten Stand, gewinnt sie
+        assertEquals(812.0, Ocr.pick(row("4711", 60, 50) + row("0812", 40, 300), "kWh", 790.0).best!!, 1e-9)
     }
 
     @Test fun achse() {

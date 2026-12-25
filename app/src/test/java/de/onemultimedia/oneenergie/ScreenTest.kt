@@ -89,6 +89,19 @@ class ScreenTest {
         rule.onNodeWithText("Wasser").performScrollTo().performClick(); await("Balken antippen"); shot("9_dunkel_wasser")
     }
 
+    @Test fun kameraAusschnitt() {
+        // Quer aufgenommenes Bild, im Rahmen steht nach dem Drehen die Markierung
+        val up = Bitmap.createBitmap(900, 1600, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLACK) }
+        val f = frameIn(900f, 1600f)
+        android.graphics.Canvas(up).drawRect(f.left, f.top, f.right, f.bottom, android.graphics.Paint().apply { color = android.graphics.Color.RED })
+        val side = Bitmap.createBitmap(up, 0, 0, 900, 1600, android.graphics.Matrix().apply { postRotate(-90f) }, true)
+        val cut = cutFrame(side, android.graphics.Rect(0, 0, side.width, side.height), 90)
+        assertEquals(android.graphics.Color.RED, cut.getPixel(cut.width / 2, cut.height / 2))
+        assertEquals(android.graphics.Color.RED, cut.getPixel(cut.width / 2, cut.height * 85 / 100))
+        assertEquals(android.graphics.Color.BLACK, cut.getPixel(cut.width / 2, 2))
+        assertTrue(cut.width > cut.height * 2.5)
+    }
+
     @Test fun symbol() {
         val d = androidx.core.content.ContextCompat.getDrawable(ctx, R.mipmap.ic_launcher)!!
         val b = Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888); d.setBounds(0, 0, 432, 432); d.draw(android.graphics.Canvas(b)); save(b, "symbol")

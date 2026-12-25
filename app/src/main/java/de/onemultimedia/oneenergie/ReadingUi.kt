@@ -1,6 +1,5 @@
 package de.onemultimedia.oneenergie
 
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,11 +49,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -115,41 +112,45 @@ private fun ReadingForm(meter: Meter) {
     var picking by remember { mutableStateOf(false) }
     var note by rememberSaveable { mutableStateOf<String?>(null) }
     var swapped by rememberSaveable { mutableStateOf(false) }
-    val photo = remember { File(ctx.cacheDir, "fotos/zaehler.jpg") }
+    var choices by remember { mutableStateOf(emptyList<Double>()) }
+    var camera by remember { mutableStateOf(false) }
     val date = LocalDate.parse(day)
     // Heute mit Uhrzeit, frühere Tage mittags.
     val ts = if (date == LocalDate.now()) System.currentTimeMillis() / 1000 else date.atTime(12, 0).atZone(zone).toEpochSecond()
     val before = readings.lastOrNull { it.ts <= ts }
     val after = readings.firstOrNull { it.ts > ts }
 
-    fun recognise(uri: Uri) {
-        note = "Zählerstand wird gelesen …"
+    fun recognise(read: suspend () -> Ocr.Result) {
+        note = "Zählerstand wird gelesen …"; choices = emptyList()
         scope.launch {
             note = try {
-                val v = Ocr.read(ctx, uri, meter, before?.value)
-                if (v == null) "Auf dem Foto war kein Zählerstand zu erkennen. Bitte näher herangehen oder eintippen."
-                else { text = plain(v); "Vom Foto gelesen. Bitte mit dem Zähler vergleichen." }
+                val found = read()
+                found.best?.let { text = plain(it); swapped = false }
+                choices = if (found.best == null || found.choices.size > 1) found.choices else emptyList()
+                when {
+                    found.choices.isEmpty() -> "Auf dem Foto war kein Zählerstand zu erkennen. Bitte näher herangehen oder eintippen."
+                    found.best == null -> "Welche Zahl ist der Zählerstand? Tippe sie an."
+                    choices.isEmpty() -> "Vom Foto gelesen. Bitte mit dem Zähler vergleichen."
+                    else -> "Vom Foto gelesen. Bitte vergleichen. Stimmt die Zahl nicht, tippe die richtige an."
+                }
             } catch (e: CancellationException) { throw e
-            } catch (e: Exception) { "Das Foto konnte nicht gelesen werden. Bitte den Stand eintippen."
-            } finally { photo.delete() }
+            } catch (e: Exception) { "Das Foto konnte nicht gelesen werden. Bitte den Stand eintippen." }
         }
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) recognise(Uri.fromFile(photo)) }
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(::recognise) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) recognise { Ocr.read(ctx, uri, meter.unit, before?.value) } }
 
     val value = parseNumber(text)
     val lower = value != null && before != null && value < before.value
     val higher = value != null && after != null && value > after.value
     CardBox {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({
-                photo.parentFile?.mkdirs()
-                try { camera.launch(FileProvider.getUriForFile(ctx, "de.onemultimedia.oneenergie.files", photo)) }
-                catch (e: android.content.ActivityNotFoundException) { note = "Auf diesem Gerät wurde keine Kamera-App gefunden." }
-            }, Modifier.weight(1f)) { Icon(painterResource(R.drawable.i_photo_camera), null, Modifier.size(20.dp)); Text(" Fotografieren") }
+            Button({ camera = true }, Modifier.weight(1f)) { Icon(painterResource(R.drawable.i_photo_camera), null, Modifier.size(20.dp)); Text(" Fotografieren") }
             OutlinedButton({ gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Aus Galerie") }
         }
         note?.let { Text(it, color = c.ink2, fontSize = 14.sp) }
+        if (choices.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            choices.forEach { v -> FilterChip(text == plain(v), { text = plain(v); swapped = false }, { Text(plain(v)) }) }
+        }
         NumberField(text, { text = it; swapped = false }, "Zählerstand", meter.unit, Modifier.fillMaxWidth())
         before?.let { Text("Davor: ${plain(it.value)} ${meter.unit} am ${it.ts.toDate().format(de("d. MMM yyyy"))}", color = c.ink2, fontSize = 14.sp) }
         TextButton({ picking = true }) { Text("Abgelesen: ${Period.TAG.label(date)}") }
@@ -160,7 +161,7 @@ private fun ReadingForm(meter: Meter) {
         Button({
             val v = value ?: return@Button
             scope.launch(Dispatchers.IO) { Db.get(ctx).addReading(meter.id, ts, v); Sync.refreshWidgets(ctx) }
-            text = ""; note = "Gespeichert."; swapped = false
+            text = ""; choices = emptyList(); note = "Gespeichert."; swapped = false
         }, Modifier.fillMaxWidth(), enabled = value != null && !higher && (!lower || swapped)) { Text("Speichern") }
     }
     if (readings.isNotEmpty()) CardBox {
@@ -174,6 +175,7 @@ private fun ReadingForm(meter: Meter) {
             }
         }
     }
+    if (camera) CameraPage({ camera = false }) { photo -> camera = false; recognise { Ocr.read(photo, meter.unit, before?.value) } }
     if (picking) DayPicker(date, { picking = false }) { day = it.toString(); picking = false }
 }
 
