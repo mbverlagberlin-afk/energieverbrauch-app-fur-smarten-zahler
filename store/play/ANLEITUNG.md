@@ -8,7 +8,7 @@ An der App wird nichts geändert: Alle Funktionen und Zugriffe bleiben. Die Zust
 | App-Name | Zählerheld: Strom, Gas, Wasser |
 | Paketname | `de.onemultimedia.oneenergie` |
 | Version | 1.3.0 (Versionscode 10300) |
-| Datei | `Zaehlerheld-1.3.0-play.aab` |
+| Datei | [Zaehlerheld-1.3.0-play.aab](https://raw.githubusercontent.com/mbverlagberlin-afk/eigener-app-store-auf-webseite/app-dateien/Zaehlerheld-1.3.0-play.aab) |
 | Sprache | Deutsch – de-DE |
 | Art | App, kostenlos |
 | Kategorie | Tools |
