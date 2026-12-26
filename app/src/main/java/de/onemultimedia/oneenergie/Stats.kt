@@ -75,16 +75,30 @@ object Stats {
         }
 
         return Summary(
-            kind, total, total?.let { cost(ctx, kind, it, days.size) },
+            kind, total, total?.let { cost(ctx, kind, it, days, meters) },
             change(db, meters, per, period, anchor, now), bars, meters.isNotEmpty(),
             if (total == null) hint(db, meters) else null
         )
     }
 
-    private fun cost(ctx: Context, kind: Kind, total: Double, days: Int): Double? {
-        val p = Settings(ctx).price(kind)
-        if (p.perUnit <= 0) return null
-        return total * p.perUnit + p.basePerMonth * 12 / 365 * days
+    private fun cost(ctx: Context, kind: Kind, total: Double, days: Map<LocalDate, Double>, meters: List<Meter>): Double? {
+        val s = Settings(ctx); val p = s.price(kind)
+        val base = p.basePerMonth * 12 / 365 * days.size
+        val since = s.dynamicSince.takeIf { kind == Kind.STROM && s.boerse }
+        val dyn = if (since == null) emptyList() else days.keys.filter { it >= since }
+        if (dyn.isEmpty()) return if (p.perUnit > 0) total * p.perUnit + base else null
+        val fixed = days.filterKeys { it < since!! }.values.sum()
+        if (fixed > 0 && p.perUnit <= 0) return null
+        return fixed * p.perUnit + dyn.sumOf { dynamicCost(Db.get(ctx), s, it, days.getValue(it), meters) ?: return null } + base
+    }
+
+    /** Stunde für Stunde mit dem Preis dieser Stunde. Verbrauch ohne Stundenwert bekommt den Mittelpreis des Tages. */
+    private fun dynamicCost(db: Db, s: Settings, day: LocalDate, total: Double, meters: List<Meter>): Double? {
+        val price = hourly(db.prices(day.startSec(), day.plusDays(1).startSec())).ifEmpty { return null }
+        val mean = price.values.average()
+        var sum = 0.0; var known = 0.0
+        for (m in meters) for ((h, v) in db.hours(m.id, day)) { sum += v * s.endPrice(price[h] ?: mean); known += v }
+        return sum + (total - known) * s.endPrice(mean)
     }
 
     /** Vergleicht nur gleich lange Abschnitte: laufende Tage bis zur vollen Stunde, sonst nur abgeschlossene Tage. */

@@ -120,6 +120,64 @@ class LogicTest {
         assertEquals(812.0, Ocr.pick(row("4711", 60, 50) + row("0812", 40, 300), "kWh", 790.0).best!!, 1e-9)
     }
 
+    private val day = LocalDate.of(2026, 12, 20)
+    /** 1 kWh je Stunde an fünf Tagen davor, heute [today] kWh je Stunde bis 14 Uhr. */
+    private fun strom(today: Double): Long {
+        val m = db.addMeter(Kind.STROM, "S", "kWh", 1.0)
+        for (d in 1L..5L) db.putUsage(m, "H", (0 until 24).associate { day.minusDays(d).startSec() + it * 3600L to 1.0 })
+        db.putUsage(m, "H", (0 until 14).associate { day.startSec() + it * 3600L to today })
+        db.putUsage(m, "D", mapOf(day.toEpochDay() to 14 * today))
+        return m
+    }
+    private fun preise() = db.putPrices((0 until 24).map { Slot(day.startSec() + it * 3600L, 3600, if (it < 8) .05 else if (it < 16) .10 else .20) })
+
+    @Test fun ampelNachUhrzeit() {
+        strom(1.0); preise(); val n = NowCalc.load(ctx, day.atTime(14, 30))!!
+        assertEquals(Level.GUT, n.level); assertEquals(14.0, n.used!!, 1e-9); assertEquals(14.0, n.usual!!, 1e-9); assertEquals(14, n.until)
+        assertEquals(.10, n.price!!, 1e-9); assertEquals(Level.MITTEL, n.priceLevel); assertFalse(n.dynamic)
+    }
+    @Test fun ampelGelbUndRot() {
+        val m = strom(1.2); assertEquals(Level.MITTEL, NowCalc.load(ctx, day.atTime(14, 30))!!.level)
+        db.putUsage(m, "H", (0 until 14).associate { day.startSec() + it * 3600L to 1.5 })
+        NowCalc.load(ctx, day.atTime(14, 30))!!.let { assertEquals(Level.SCHLECHT, it.level); assertEquals("Zu viel verbraucht", it.title); assertTrue(it.reason!!.startsWith("50 % mehr")) }
+    }
+    @Test fun ampelOhneVorgeschichte() {
+        val m = db.addMeter(Kind.STROM, "S", "kWh", 1.0); db.putUsage(m, "H", mapOf(day.startSec() to 1.0))
+        assertNull(NowCalc.load(ctx, day.atTime(14, 30))!!.level); db.deleteMeter(m); assertNull(NowCalc.load(ctx, day.atTime(14, 30)))
+    }
+    @Test fun teuerZaehltNurMitDynamischemTarif() {
+        val m = strom(1.0); preise(); val at = day.atTime(18, 10)
+        Settings(ctx).setLive(m, 3000.0, System.currentTimeMillis() / 1000)
+        assertEquals(Level.GUT, NowCalc.load(ctx, at)!!.level)
+        Settings(ctx).setDynamic(true, .15, day)
+        NowCalc.load(ctx, at)!!.let {
+            assertEquals(Level.MITTEL, it.level); assertEquals(Level.SCHLECHT, it.priceLevel)
+            assertEquals(.20 * 1.19 + .15, it.price!!, 1e-9); assertEquals(3 * (.20 * 1.19 + .15), it.perHour!!, 1e-9)
+        }
+    }
+    @Test fun dynamischeKosten() {
+        strom(1.0); preise(); val s = Settings(ctx); s.setPrice(Kind.STROM, Price(.30, 0.0))
+        fun cost() = Stats.summary(ctx, Kind.STROM, Period.TAG, day, day.atTime(15, 0)).cost
+        assertEquals(4.2, cost()!!, 1e-9)
+        s.setDynamic(true, .15, day); assertEquals((8 * .05 + 6 * .10) * 1.19 + 14 * .15, cost()!!, 1e-9)
+        s.setDynamic(false, .15); s.setDynamic(true, .15, day.plusDays(1)); assertEquals(4.2, cost()!!, 1e-9)
+    }
+    @Test fun preisstufen() {
+        val d = (1..24).map { it / 100.0 }
+        assertEquals(Level.GUT, priceLevel(.01, d)); assertEquals(Level.MITTEL, priceLevel(.12, d)); assertEquals(Level.SCHLECHT, priceLevel(.24, d))
+        assertEquals(Level.MITTEL, priceLevel(.10, listOf(.10, .105, .11)))
+        assertEquals(3600L, cheapest(mapOf(0L to .3, 3600L to -.1, 7200L to .0, 10800L to .2))!!.first)
+    }
+    @Test fun viertelstundenErsetzenStunden() {
+        db.putPrices(listOf(Slot(0, 3600, .1), Slot(3600, 3600, .2))); db.putPrices((0 until 4).map { Slot(it * 900L, 900, .3) })
+        assertEquals(5, db.prices(0, 7200).size); assertEquals(.3, hourly(db.prices(0, 3600)).getValue(0), 1e-9)
+    }
+    @Test fun alteDatenbankBekommtPreise() {
+        val f = ctx.getDatabasePath("energie.db").apply { parentFile!!.mkdirs() }
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(f, null).use { it.version = 1 }
+        db.putPrices(listOf(Slot(0, 900, .1))); assertEquals(.1, db.lastPrice()!!.eur, 1e-9)
+    }
+
     @Test fun achse() {
         assertEquals(listOf(0.0, 5.0, 10.0, 15.0), ticks(12.4)); assertTrue(ticks(0.0).size == 2)
         for (i in 1..500) ticks(i * .37).let { assertTrue(it.last() >= i * .37 - 1e-9 && it.size in 2..5) }

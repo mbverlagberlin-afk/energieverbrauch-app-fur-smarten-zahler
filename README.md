@@ -15,6 +15,13 @@ Zähler ohne Anbindung werden abgetippt oder fotografiert, die Texterkennung lä
 
 Paketname `de.onemultimedia.oneenergie` stammt vom früheren Namen OneEnergie und muss bleiben, sonst bekommen installierte Apps keine Updates mehr.
 
+## Karte „Jetzt“ (`Now.kt`, `Boerse.kt`)
+Die Ampel vergleicht den Verbrauch bis zur letzten vollen Stunde mit dem eigenen Mittel der letzten 28 Tage für dieselben Stunden:
+grün bis 10 % (oder 0,2 kWh) mehr, gelb bis 30 % (oder 0,5 kWh), darüber rot. Unter drei Vergleichstagen zeigt sie nichts an.
+Mit dynamischem Tarif wird sie auch gelb, wenn der Strom gerade teuer ist und viel läuft.
+Börsenpreise kommen von Energy-Charts (Daten: Bundesnetzagentur | SMARD.de, CC BY 4.0), ersatzweise von aWATTar.
+Solange die App offen ist, fragt sie die Leistung jede Minute ab. Tibber liefert über diesen Weg keine aktuelle Leistung.
+
 ## Bauen
 `./gradlew testDebugUnitTest assembleRelease`
 

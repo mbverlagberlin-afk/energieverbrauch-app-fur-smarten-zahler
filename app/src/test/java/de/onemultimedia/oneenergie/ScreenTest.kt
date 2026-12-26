@@ -56,7 +56,21 @@ class ScreenTest {
             db.addReading(g, t, gv); db.addReading(w, t, wv)
             gv += 14 * (3.2 + 2.8 * cos((day.dayOfYear - 15) / 58.0)); wv += 14 * (.18 + r.nextDouble() * .08)
         }
-        s.setPrice(Kind.STROM, Price(.34, 12.0)); s.setPrice(Kind.HEIZUNG, Price(.11, 10.0)); s.setPrice(Kind.WASSER, Price(4.6, 5.0))
+        db.putPrices(prices(today) + prices(today.plusDays(1), .9)); s.setPrice(Kind.STROM, Price(.34, 12.0)); s.setPrice(Kind.HEIZUNG, Price(.11, 10.0)); s.setPrice(Kind.WASSER, Price(4.6, 5.0))
+    }
+
+    /** Typischer Tag: mittags billig, abends teuer. */
+    private fun prices(d: LocalDate, f: Double = 1.0) = (0 until 96).map { q -> val h = q / 4.0
+        Slot(d.startSec() + q * 900L, 900, f * (.09 + .05 * exp(-(h - 8) * (h - 8) / 4) + .11 * exp(-(h - 19) * (h - 19) / 6) - .08 * exp(-(h - 13) * (h - 13) / 5))) }
+
+    @Test fun jetztKarte() {
+        seed(); rule.setContent { AppTheme(false) { Root() } }
+        await("Börsenpreis jetzt"); await("Verbrauch jetzt"); await("Am günstigsten")
+        rule.onNodeWithText("Hier eintragen", substring = true).performScrollTo().performClick(); await("Smarte Zähler")
+        rule.onNodeWithText("Ich habe einen dynamischen Tarif").performScrollTo().performClick(); await("Aufschlag")
+        rule.onNodeWithText("Aufschlag").performScrollTo().performClick().performTextInput("18,5")
+        rule.onNodeWithText("Tarif speichern").performScrollTo().performClick(); await("Gespeichert"); shot("10_boerse_einstellung")
+        rule.onNodeWithText("Übersicht").performClick(); await("Dein Strompreis jetzt"); shot("11_dynamisch")
     }
 
     private fun save(b: Bitmap, n: String) = File(dir, "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }

@@ -39,6 +39,11 @@ MIT NORMALEM ZÄHLER
 • Die Texterkennung läuft auf dem Handy
 • Aus deinen Ablesungen berechnet die App den Verbrauch
 
+BÖRSENPREIS UND AMPEL
+• Aktueller Börsenstrompreis direkt neben deinem Verbrauch
+• Die Ampel zeigt, ob du heute mehr verbraucht hast als sonst um diese Zeit
+• Dynamischen Tarif eintragen und Kosten Stunde für Stunde sehen
+
 KOSTEN IM BLICK
 • Preis und Grundpreis für Strom, Heizung und Wasser eintragen
 • Kosten je Zeitraum und zusammen

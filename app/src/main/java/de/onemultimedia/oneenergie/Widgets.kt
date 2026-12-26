@@ -140,14 +140,17 @@ internal fun KindContent(kind: Kind) {
     meters.forEach { m -> db.days(m, today.minusDays(6), today).forEach { (d, v) -> sums.merge(d, v, Double::plus) } }
     // Ohne Wert für heute (z. B. von Hand abgelesen) den jüngsten Tag zeigen und auch so benennen.
     val day = if (sums.containsKey(today)) today else sums.keys.maxOrNull()
-    val live = if (kind == Kind.STROM) liveWatt(ctx, meters) else null
+    val now = if (kind == Kind.STROM) NowCalc.load(ctx) else null
+    val live = now?.watt
     Column(GlanceModifier.frame().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            KindIcon(kind); Spacer(GlanceModifier.width(4.dp)); T(kind.title, 13.sp, ink2, mod = GlanceModifier.defaultWeight()); RefreshButton()
+            KindIcon(kind); Spacer(GlanceModifier.width(4.dp)); T(kind.title, 13.sp, ink2)
+            now?.level?.let { l -> Spacer(GlanceModifier.width(6.dp)); Image(ImageProvider(R.drawable.punkt), l.usage, GlanceModifier.size(12.dp), colorFilter = ColorFilter.tint(both { of(l) })) }
+            Spacer(GlanceModifier.defaultWeight()); RefreshButton()
         }
         val (v, u) = day?.let { amount(kind, sums.getValue(it)) } ?: ("–" to kind.unit)
         Row(verticalAlignment = Alignment.Bottom) { T(v, 26.sp, bold = true); T(" $u", 13.sp, ink2, mod = GlanceModifier.padding(bottom = 4.dp)) }
-        T((day?.let { Period.TAG.label(it).substringBeforeLast(" 20") } ?: "Noch keine Daten") + (live?.let { " · ${num(it, 0)} W" } ?: ""), 12.sp, ink2)
+        T((day?.let { Period.TAG.label(it).substringBeforeLast(" 20") } ?: "Noch keine Daten") + (live?.let { " · ${num(it, 0)} W" } ?: "") + (now?.price?.let { " · ${num(it * 100, 0)} ct" } ?: ""), 12.sp, ink2)
         Spacer(GlanceModifier.height(6.dp))
         val size = LocalSize.current
         val w = (size.width.value - 28).coerceAtLeast(60f); val h = (size.height.value - 122)

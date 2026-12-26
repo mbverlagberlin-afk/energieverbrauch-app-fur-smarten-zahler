@@ -65,7 +65,7 @@ import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-private class Usage(val kinds: List<Summary>, val watt: Double?, val empty: Boolean, val errors: List<String>)
+private class Usage(val kinds: List<Summary>, val watt: Double?, val empty: Boolean, val errors: List<String>, val now: Now?)
 
 /** Lädt neu, sobald sich etwas in der Datenbank ändert. */
 @Composable
@@ -86,7 +86,7 @@ fun UsageScreen(
         val db = Db.get(x); val meters = db.meters(); val s = Settings(x)
         Usage(
             Kind.entries.map { Stats.summary(x, it, period, anchor) }, liveWatt(x, meters.filter { it.kind == Kind.STROM }), meters.isEmpty(),
-            db.connections().mapNotNull { con -> s.error(con.id)?.let { "${con.provider.title}: $it" } }
+            db.connections().mapNotNull { con -> s.error(con.id)?.let { "${con.provider.title}: $it" } }, NowCalc.load(x)
         )
     }
     val today = LocalDate.now()
@@ -100,6 +100,7 @@ fun UsageScreen(
         val update by Updater.available.collectAsState()
         if (update != null) UpdateCard()
         if (data?.empty == true) { Welcome(onTab); return@Column }
+        if (detail == null || detail == Kind.STROM) data?.now?.let { NowCard(it) { onTab(2) } }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             Period.entries.forEachIndexed { i, p ->
                 SegmentedButton(p == period, { onPeriod(p) }, SegmentedButtonDefaults.itemShape(i, Period.entries.size), icon = {}) { Text(p.title) }

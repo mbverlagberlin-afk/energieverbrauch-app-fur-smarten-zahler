@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -25,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -97,6 +100,7 @@ fun SettingsScreen() {
             }
         }
         Prices(s)
+        if (meters.any { it.kind == Kind.STROM }) Exchange(s)
         val manual = meters.filter { it.manual }
         if (manual.isNotEmpty()) CardBox {
             Text("Von Hand abgelesene Zähler", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
@@ -147,6 +151,35 @@ private fun Prices(s: Settings) {
         }, enabled = ok) { Text(if (saved) "Gespeichert" else "Preise speichern") }
     }
 }
+
+@Composable
+private fun Exchange(s: Settings) {
+    val ctx = LocalContext.current; val c = LocalPalette.current
+    var show by remember { mutableStateOf(s.boerse) }
+    var dynamic by remember { mutableStateOf(s.dynamicSince != null) }
+    var extra by remember { mutableStateOf(if (s.surcharge > 0) plain(s.surcharge * 100) else "") }
+    var saved by remember { mutableStateOf(false) }
+    CardBox {
+        Text("Börsenstrompreis", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Toggle("Börsenpreis anzeigen", show) { show = it; s.boerse = it; if (it) Sync.now(ctx) else Sync.refreshWidgets(ctx) }
+        if (show) {
+            Toggle("Ich habe einen dynamischen Tarif", dynamic) { dynamic = it; saved = false; if (!it) { s.setDynamic(false, s.surcharge); Sync.refreshWidgets(ctx) } }
+            if (dynamic) {
+                Text("Trag ein, was zum Börsenpreis dazukommt: Netz, Abgaben und Anbieter, mit Mehrwertsteuer. Das steht in deinem Vertrag. Die Mehrwertsteuer auf den Börsenpreis rechnet die App selbst dazu.", color = c.ink2, fontSize = 14.sp)
+                NumberField(extra, { extra = it; saved = false }, "Aufschlag", "ct/kWh", Modifier.fillMaxWidth())
+                Button({ s.setDynamic(true, (parseNumber(extra) ?: 0.0) / 100); saved = true; Sync.refreshWidgets(ctx) }, enabled = parseNumber(extra) != null) { Text(if (saved) "Gespeichert" else "Tarif speichern") }
+                s.dynamicSince?.let { Text("Kosten rechnet die App ab ${it.format(de("d. MMMM yyyy"))} mit dem Börsenpreis, davor mit deinem festen Preis.", color = c.ink2, fontSize = 13.sp) }
+            }
+            Text("Preise für Deutschland. Daten: Bundesnetzagentur | SMARD.de (CC BY 4.0), abgerufen über Energy-Charts, ersatzweise aWATTar.", color = c.ink2, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun Toggle(text: String, on: Boolean, set: (Boolean) -> Unit) =
+    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = set), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f)); Switch(on, null)
+    }
 
 @Composable
 private fun ConnectPage(p: Provider, existing: Long?, onClose: () -> Unit) {

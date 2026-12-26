@@ -61,7 +61,7 @@ class ProviderTest {
         assertEquals(24.0, f.days.getValue(today.minusDays(35)), 1e-6)
         assertEquals((System.currentTimeMillis() / 1000 - today.startSec()) / 3600.0, f.days.getValue(today), 0.02)
         assertEquals(1.0, f.hours.getValue(today.minusDays(1).startSec()), 1e-6)
-        assertEquals(685.19, f.live!!.first, 1e-6)
+        assertEquals(685.19, f.live!!.first, 1e-6); assertEquals(685.19, s.live("abc")!!.first, 1e-6)
         assertTrue(seen.all { it.getHeader("Authorization") == "Basic YUBiLmRlOmdlaGVpbQ==" })
         // Kurzer Folgeabruf: auch der erste Tag ist vollständig.
         assertEquals(24.0, s.fetch("abc", today.minusDays(3)).days.getValue(today.minusDays(3)), 1e-6)
@@ -124,6 +124,20 @@ class ProviderTest {
         assertThrows(ProviderException::class.java) { s.fetch("H:h", today) }
     }
 
+    @Test fun boerse() {
+        val t = today.startSec(); var down = false
+        serve { r ->
+            val u = r.requestUrl!!
+            if (u.encodedPath == "/price") {
+                assertEquals("DE-LU", u.queryParameter("bzn"))
+                if (down) MockResponse().setResponseCode(500) else json("""{"license_info":"","unix_seconds":[$t,${t + 900},${t + 1800}],"price":[102.5,null,-3.0],"unit":"EUR / MWh","deprecated":false}""")
+            } else json("""{"object":"list","data":[{"start_timestamp":${t * 1000},"end_timestamp":${(t + 3600) * 1000},"marketprice":88.0,"unit":"Eur/MWh"}]}""")
+        }
+        val b = Boerse(server.url("/price"), server.url("/v1/marketdata"))
+        assertEquals(listOf(.1025, -.003), b.fetch(today, today).map { it.eur })
+        down = true; assertEquals(listOf(Slot(t, 3600, .088)), b.fetch(today, today))
+    }
+
     @Test fun homeAssistant() {
         serve {
             MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
@@ -133,7 +147,11 @@ class ProviderTest {
                     webSocket.send(when (m.getString("type")) {
                         "auth" -> if (m.getString("access_token") == "gut") """{"type":"auth_ok"}""" else """{"type":"auth_invalid","message":"no"}"""
                         "recorder/list_statistic_ids" -> """{"id":1,"type":"result","success":true,"result":[{"statistic_id":"sensor.gas","name":null,"unit_class":"volume"},{"statistic_id":"sensor.kosten","name":null,"unit_class":null}]}"""
-                        else -> """{"id":1,"type":"result","success":true,"result":{"sensor.gas":[{"start":${today.startSec() * 1000},"end":0,"change":2.5}]}}"""
+                        else -> if (m.getString("period") == "5minute") {
+                            // Drei abgeschlossene Abschnitte zu 0,05 kWh, der laufende zählt nicht
+                            val b = System.currentTimeMillis() / 300_000 * 300_000
+                            """{"id":1,"type":"result","success":true,"result":{"sensor.gas":[${(3 downTo 0).joinToString(",") { """{"start":${b - it * 300_000},"change":${if (it == 0) 9 else 0.05}}""" }}]}}"""
+                        } else """{"id":1,"type":"result","success":true,"result":{"sensor.gas":[{"start":${today.startSec() * 1000},"end":0,"change":2.5}]}}"""
                     })
                 }
             })
@@ -142,6 +160,7 @@ class ProviderTest {
         val s = HomeAssistant(url, "gut")
         assertEquals(listOf("sensor.gas"), s.meters().map { it.id })
         assertEquals(2.5, s.fetch("sensor.gas", today.minusDays(400)).days.getValue(today), 1e-9)
+        assertEquals(600.0, s.live("sensor.gas")!!.first, 1e-6)
         assertThrows(ProviderException::class.java) { HomeAssistant(url, "falsch").meters() }
         assertThrows(ProviderException::class.java) { HomeAssistant("http://", "x") }
     }

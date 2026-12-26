@@ -55,10 +55,28 @@ object Sync {
             withContext(Dispatchers.IO) {
                 val db = Db.get(ctx)
                 val meters = db.meters()
+                Boerse.update(ctx)
                 for (c in db.connections()) syncConnection(ctx, c, meters.filter { it.connectionId == c.id }) { sourceFor(c.provider, JSONObject(Vault.open(c.secret))) }
             }
             updateWidgets(ctx)
         } finally { running.value = false }
+    }
+
+    /** Solange die App offen ist: nur die aktuelle Leistung, nicht der ganze Verlauf. Fehler zeigt erst der normale Abruf. */
+    suspend fun live(ctx: Context) = lock.withLock {
+        withContext(Dispatchers.IO) {
+            val db = Db.get(ctx); val meters = db.meters().filter { it.kind == Kind.STROM }
+            Boerse.update(ctx)
+            for (c in db.connections()) {
+                val own = meters.filter { it.connectionId == c.id }
+                if (own.isEmpty()) continue
+                try {
+                    val source = sourceFor(c.provider, JSONObject(Vault.open(c.secret)))
+                    for (m in own) source.live(m.remoteId!!)?.let { (w, t) -> Settings(ctx).setLive(m.id, w, t) }
+                } catch (e: ProviderException) { }
+            }
+        }
+        Db.changed()
     }
 
     internal fun syncConnection(ctx: Context, c: Connection, meters: List<Meter>, open: () -> Source) {
@@ -68,7 +86,10 @@ object Sync {
             for (m in meters) {
                 // Beim ersten Mal ab Januar des Vorjahres, danach nur die letzten Tage.
                 val since = db.lastDay(m.id)?.minusDays(3) ?: LocalDate.now().minusYears(1).withDayOfYear(1)
-                store(db, settings, m, source.fetch(m.remoteId!!, since))
+                val f = source.fetch(m.remoteId!!, since)
+                store(db, settings, m, f)
+                // Home Assistant liefert die Leistung nur auf eigene Nachfrage. Fehlt sie, bleibt der Verbrauch trotzdem gültig.
+                if (m.kind == Kind.STROM && f.live == null) try { source.live(m.remoteId) } catch (e: ProviderException) { null }?.let { (w, t) -> settings.setLive(m.id, w, t) }
             }
             null
         } catch (e: CancellationException) { throw e

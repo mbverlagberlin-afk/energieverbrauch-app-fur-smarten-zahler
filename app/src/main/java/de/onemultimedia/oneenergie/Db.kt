@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import java.time.LocalDate
 
-class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db", null, 1) {
+class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db", null, 2) {
     companion object {
         @Volatile private var instance: Db? = null
         fun get(ctx: Context) = instance ?: synchronized(this) { instance ?: Db(ctx.applicationContext).also { instance = it } }
@@ -34,9 +34,13 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db",
         )
         db.execSQL("CREATE TABLE readings(id INTEGER PRIMARY KEY AUTOINCREMENT, meter_id INTEGER NOT NULL REFERENCES meters(id) ON DELETE CASCADE, ts INTEGER NOT NULL, value REAL NOT NULL)")
         db.execSQL("CREATE INDEX readings_ts ON readings(meter_id, ts)")
+        createPrices(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+    // Börsenpreis in Euro je kWh, ohne Aufschläge
+    private fun createPrices(db: SQLiteDatabase) = db.execSQL("CREATE TABLE prices(ts INTEGER PRIMARY KEY, secs INTEGER NOT NULL, eur REAL NOT NULL)")
+
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) createPrices(db) }
 
     fun meters(): List<Meter> = readableDatabase.rawQuery("SELECT id,kind,name,unit,factor,connection_id,remote_id FROM meters ORDER BY id", null).use { c ->
         buildList {
@@ -105,6 +109,30 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db",
         readableDatabase.rawQuery("SELECT key,value FROM usage WHERE meter_id=? AND res=? AND key BETWEEN ? AND ?", arrayOf("$meterId", res, "$from", "$toIncl")).use { c ->
             buildMap { while (c.moveToNext()) put(c.getLong(0), c.getDouble(1)) }
         }
+
+    fun putPrices(slots: List<Slot>) {
+        if (slots.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (s in slots) {
+                // Ersetzt auch Stundenpreise der Ersatzquelle, sonst lägen sie neben den Viertelstunden.
+                db.delete("prices", "ts<? AND ts+secs>CAST(? AS INTEGER)", arrayOf("${s.ts + s.secs}", "${s.ts}"))
+                db.insertOrThrow("prices", null, ContentValues().apply { put("ts", s.ts); put("secs", s.secs); put("eur", s.eur) })
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        changed()
+    }
+
+    fun prices(from: Long, until: Long): List<Slot> =
+        readableDatabase.rawQuery("SELECT ts,secs,eur FROM prices WHERE ts>=? AND ts<? ORDER BY ts", arrayOf("$from", "$until")).use { c ->
+            buildList { while (c.moveToNext()) add(Slot(c.getLong(0), c.getLong(1), c.getDouble(2))) }
+        }
+
+    fun lastPrice(): Slot? = readableDatabase.rawQuery("SELECT ts,secs,eur FROM prices ORDER BY ts DESC LIMIT 1", null).use { c ->
+        if (c.moveToFirst()) Slot(c.getLong(0), c.getLong(1), c.getDouble(2)) else null
+    }
 
     fun hours(meterId: Long, day: LocalDate) = usage(meterId, "H", day.startSec(), day.plusDays(1).startSec() - 1)
     fun lastDay(meterId: Long): LocalDate? = readableDatabase.rawQuery("SELECT MAX(key) FROM usage WHERE meter_id=? AND res='D'", arrayOf("$meterId")).use { c ->

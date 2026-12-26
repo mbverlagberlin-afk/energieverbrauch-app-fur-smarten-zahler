@@ -66,7 +66,7 @@ try:
     tap('http://homeassistant.local:8123'); sh('input keyevent 123; input keyevent ' + ' '.join(['67'] * 40)); sh('input text http://127.0.0.1:8123')
     sh('input keyevent 61'); sh('input text test'); shot('2_anmelden'); sh('input keyevent 111'); time.sleep(1)
     tap('Verbinden'); wait('Netzbezug'); tap('Strom'); tap('Wasser'); shot('3_zaehler'); tap('Übernehmen')
-    wait('Zuletzt abgeholt'); tap('Übersicht'); tap('Monat'); t = wait('Mein Verbrauch'); time.sleep(3); t = texts(); shot('4_monat')
+    wait('Zuletzt abgeholt'); tap('Übersicht'); wait('Börsenpreis jetzt'); wait('Verbrauch jetzt'); t = wait('üblich'); print('Karte:', t[:14]); shot('4_jetzt'); tap('Monat'); t = wait('Mein Verbrauch'); time.sleep(3); t = texts(); shot('4_monat')
     # Der Testserver liefert Strom und Wasser, beides muss als Zahl ankommen.
     if sum(bool(re.fullmatch(r'[\d.,]+', x)) for x in t) < 2: fail('Verbrauchswerte fehlen')
     tap('Jahr'); time.sleep(2); tap('Strom'); wait('Balken antippen'); shot('5_strom_jahr')

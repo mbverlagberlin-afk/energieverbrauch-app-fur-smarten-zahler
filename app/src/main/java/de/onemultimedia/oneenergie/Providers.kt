@@ -36,6 +36,8 @@ class Fetched(
 interface Source {
     fun meters(): List<RemoteMeter>
     fun fetch(meterId: String, since: LocalDate): Fetched
+    /** Aktuelle Leistung in Watt mit Zeitpunkt. Null, wenn der Anbieter sie nicht liefert. */
+    fun live(meterId: String): Pair<Double, Long>? = null
 }
 
 fun sourceFor(p: Provider, secret: JSONObject): Source = when (p) {
@@ -49,7 +51,7 @@ fun sourceFor(p: Provider, secret: JSONObject): Source = when (p) {
 internal val http: OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
 
-private fun call(req: Request, service: String): String {
+internal fun call(req: Request, service: String): String {
     try {
         http.newCall(req).execute().use { r ->
             val body = r.body?.string().orEmpty()
@@ -65,11 +67,11 @@ private fun call(req: Request, service: String): String {
     }
 }
 
-private inline fun <T> parsing(service: String, block: () -> T): T = try { block() } catch (e: JSONException) {
+internal inline fun <T> parsing(service: String, block: () -> T): T = try { block() } catch (e: JSONException) {
     throw ProviderException("$service hat eine unerwartete Antwort geschickt.")
 }
 
-private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+internal fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 private fun JSONObject.number(k: String): Double? = if (has(k) && !isNull(k)) optDouble(k).takeIf { it.isFinite() } else null
 private fun Map<Long, Double>.byDay(): Map<LocalDate, Double> =
     entries.groupBy { it.key.toDate() }.mapValues { (_, e) -> e.sumOf { it.value } }
@@ -120,6 +122,11 @@ class Inexogy(user: String, password: String, private val base: HttpUrl = "https
         if (points.isEmpty() || ts > points.lastKey()) v.number(field)?.let { points[ts] = it / scale }
         val hours = spreadHours(points.toList()).filterKeys { it >= start }
         Fetched(hours, hours.byDay(), live = if (gas) null else v.number("power")?.let { it / 1000 to ts })
+    }
+
+    override fun live(meterId: String) = parsing(name) {
+        val last = JSONObject(get("last_reading", "meterId" to meterId))
+        last.getJSONObject("values").number("power")?.let { it / 1000 to last.getLong("time") / 1000 }
     }
 }
 
@@ -209,8 +216,12 @@ class Powerfox(user: String, password: String, private val base: HttpUrl = "http
         val hours = listOf(today.minusDays(1), today).flatMap { d ->
             report("year" to "${d.year}", "month" to "${d.monthValue}", "day" to "${d.dayOfMonth}").toList()
         }.toMap()
-        val live = if (type == "S") JSONObject(get("$id/current", "unit" to "kwh")).let { c -> c.number("Watt")?.let { it to c.getLong("Timestamp") } } else null
-        Fetched(hours, days.filterKeys { it <= today }, live = live)
+        Fetched(hours, days.filterKeys { it <= today }, live = live(meterId))
+    }
+
+    override fun live(meterId: String): Pair<Double, Long>? = parsing(name) {
+        if (!meterId.startsWith("S:")) return@parsing null
+        JSONObject(get("${meterId.substringAfter(':')}/current", "unit" to "kwh")).let { c -> c.number("Watt")?.let { it to c.getLong("Timestamp") } }
     }
 }
 
@@ -259,9 +270,11 @@ class HomeAssistant(url: String, private val token: String) : Source {
         }
     }
 
-    private fun stats(id: String, from: LocalDate, period: String): Map<Long, Double> {
+    private fun stats(id: String, from: LocalDate, period: String) = stats(id, from.atStartOfDay(zone).toEpochSecond(), period)
+
+    private fun stats(id: String, from: Long, period: String): Map<Long, Double> {
         val r = command(
-            JSONObject().put("type", "recorder/statistics_during_period").put("start_time", from.atStartOfDay(zone).toOffsetDateTime().toString())
+            JSONObject().put("type", "recorder/statistics_during_period").put("start_time", java.time.Instant.ofEpochSecond(from).atZone(zone).toOffsetDateTime().toString())
                 .put("statistic_ids", JSONArray().put(id)).put("period", period).put("types", JSONArray().put("change"))
                 .put("units", JSONObject().put("energy", "kWh").put("volume", "m³"))
         ) as JSONObject
@@ -271,5 +284,12 @@ class HomeAssistant(url: String, private val token: String) : Source {
     override fun fetch(meterId: String, since: LocalDate): Fetched = parsing(name) {
         val hours = stats(meterId, maxOf(since, LocalDate.now().minusDays(60)), "hour")
         Fetched(hours, stats(meterId, since, "day").byDay() + hours.byDay())
+    }
+
+    /** Aus den Fünf-Minuten-Werten: mittlere Leistung der letzten abgeschlossenen Viertelstunde. */
+    override fun live(meterId: String): Pair<Double, Long>? = parsing(name) {
+        val now = System.currentTimeMillis() / 1000
+        val v = stats(meterId, now - 1800, "5minute").filterKeys { it + 300 <= now }.toSortedMap().entries.toList().takeLast(3)
+        if (v.isEmpty()) null else v.sumOf { it.value } * 3_600_000 / (v.size * 300) to v.last().key + 300
     }
 }

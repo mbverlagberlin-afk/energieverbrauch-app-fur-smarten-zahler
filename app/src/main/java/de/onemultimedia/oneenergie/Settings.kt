@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.time.LocalDate
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -20,6 +21,25 @@ class Settings(ctx: Context) {
     fun setPrice(k: Kind, v: Price) {
         p.edit().putString("preis_$k", "${v.perUnit}").putString("grund_$k", "${v.basePerMonth}").apply(); Db.changed()
     }
+
+    var boerse: Boolean
+        get() = p.getBoolean("boerse", true)
+        set(v) { p.edit().putBoolean("boerse", v).apply(); Db.changed() }
+    var boerseTried: Long
+        get() = p.getLong("boerse_versuch", 0)
+        set(v) = p.edit().putLong("boerse_versuch", v).apply()
+    var boerseError: String?
+        get() = p.getString("boerse_fehler", null)
+        set(v) = p.edit().putString("boerse_fehler", v).apply()
+
+    /** Aufschlag des dynamischen Tarifs in Euro je kWh mit Mehrwertsteuer: Netz, Abgaben, Anbieter. */
+    val surcharge get() = p.getString("dyn_aufschlag", null)?.toDoubleOrNull() ?: 0.0
+    /** Ab diesem Tag gilt der dynamische Tarif, davor der feste Preis. Null heißt: kein dynamischer Tarif. */
+    val dynamicSince: LocalDate? get() = p.getString("dyn_seit", null)?.let(LocalDate::parse)
+    fun setDynamic(on: Boolean, surcharge: Double, today: LocalDate = LocalDate.now()) {
+        p.edit().putString("dyn_aufschlag", "$surcharge").putString("dyn_seit", if (on) "${dynamicSince ?: today}" else null).apply(); Db.changed()
+    }
+    fun endPrice(boerse: Double) = boerse * 1.19 + surcharge
 
     fun live(meterId: Long): Pair<Double, Long>? =
         p.getString("live_$meterId", null)?.split("|")?.let { (w, t) -> w.toDouble() to t.toLong() }
