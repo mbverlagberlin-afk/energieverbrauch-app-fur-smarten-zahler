@@ -149,7 +149,7 @@ class LogicTest {
         val m = strom(1.0); preise(); val at = day.atTime(18, 10)
         Settings(ctx).setLive(m, 3000.0, System.currentTimeMillis() / 1000)
         assertEquals(Level.GUT, NowCalc.load(ctx, at)!!.level)
-        Settings(ctx).setDynamic(true, .15, day)
+        Settings(ctx).setOwnDynamic(.15, 0.0, day)
         NowCalc.load(ctx, at)!!.let {
             assertEquals(Level.MITTEL, it.level); assertEquals(Level.SCHLECHT, it.priceLevel)
             assertEquals(.20 * 1.19 + .15, it.price!!, 1e-9); assertEquals(3 * (.20 * 1.19 + .15), it.perHour!!, 1e-9)
@@ -159,8 +159,37 @@ class LogicTest {
         strom(1.0); preise(); val s = Settings(ctx); s.setPrice(Kind.STROM, Price(.30, 0.0))
         fun cost() = Stats.summary(ctx, Kind.STROM, Period.TAG, day, day.atTime(15, 0)).cost
         assertEquals(4.2, cost()!!, 1e-9)
-        s.setDynamic(true, .15, day); assertEquals((8 * .05 + 6 * .10) * 1.19 + 14 * .15, cost()!!, 1e-9)
-        s.setDynamic(false, .15); s.setDynamic(true, .15, day.plusDays(1)); assertEquals(4.2, cost()!!, 1e-9)
+        s.setOwnDynamic(.15, 0.0, day); assertEquals((8 * .05 + 6 * .10) * 1.19 + 14 * .15, cost()!!, 1e-9)
+        s.setPrice(Kind.STROM, Price(.30, 0.0)); s.setOwnDynamic(.15, 0.0, day.plusDays(1)); assertEquals(4.2, cost()!!, 1e-9)
+    }
+    @Test fun tarifWechseltZumStichtag() {
+        val m = db.addMeter(Kind.WASSER, "W", "m³", 1.0); val s = Settings(ctx)
+        val a = LocalDate.of(2026, 12, 31); db.putUsage(m, "D", mapOf(a.toEpochDay() to 1.0, a.toEpochDay() + 1 to 1.0))
+        s.setTariff(Tariffs.byId("wasser_wohnung")!!)
+        fun cost(d: LocalDate, p: Period = Period.TAG) = Stats.summary(ctx, Kind.WASSER, p, d, LocalDate.of(2027, 1, 10).atTime(9, 0)).cost!!
+        assertEquals(3.968, cost(a), 1e-9); assertEquals(4.074, cost(a.plusDays(1)), 1e-9); assertEquals(3.968 + 4.074, cost(a, Period.WOCHE), 1e-9)
+        s.setPrice(Kind.WASSER, Price(5.0, 0.0)); assertNull(s.tariff(Kind.WASSER)); assertEquals(5.0, cost(a), 1e-9)
+    }
+    @Test fun dynamischerTarifMerktSichDenAltenPreis() {
+        val s = Settings(ctx); val d = LocalDate.of(2026, 12, 26)
+        s.setTariff(Tariffs.byId("strom_bsw_24")!!, d); assertEquals(.355, s.price(Kind.STROM, d).perUnit, 1e-9)
+        s.boerse = false; s.setTariff(Tariffs.byId("dyn_tibber")!!, d)
+        assertTrue(s.boerse && s.isDynamic(d) && !s.isDynamic(d.minusDays(1)))
+        assertEquals(.355, s.price(Kind.STROM, d.minusDays(1)).perUnit, 1e-9); assertEquals(12.5, s.base(Kind.STROM, d.minusDays(1)), 1e-9)
+        assertEquals(5.99 + 69.7 / 12, s.base(Kind.STROM, d), 1e-9)
+        // Berlin: 14,846 ct und 14,291 ct netto fester Teil, dazu der Aufschlag von Tibber
+        assertEquals((14.846 * 1.19 + 2.15) / 100, s.surcharge(d), 1e-9); assertEquals((14.291 * 1.19 + 2.49) / 100, s.surcharge(d.plusDays(6)), 1e-9)
+        s.setTariff(Tariffs.byId("dyn_ostrom")!!, d.plusDays(3)); assertEquals(d, s.dynamicSince)
+        s.setTariff(Tariffs.byId("strom_grund")!!, d); assertNull(s.dynamicSince)
+        assertEquals(.4244, s.price(Kind.STROM, LocalDate.of(2027, 2, 1)).perUnit, 1e-9); assertEquals(.3793, s.price(Kind.STROM, LocalDate.of(2027, 1, 31)).perUnit, 1e-9)
+    }
+    @Test fun tarifListe() {
+        assertEquals(Tariffs.all.size, Tariffs.all.map { it.id }.toSet().size)
+        for (t in Tariffs.all) {
+            assertEquals(t.id, t.steps.sortedBy { it.from }, t.steps); assertTrue(t.id, t.steps.all { it.from.dayOfMonth == 1 })
+            assertTrue(t.id, t.steps.all { it.perUnit in (if (t.kind == Kind.WASSER) 1.0..10.0 else .05..1.0) })
+        }
+        for (k in Kind.entries) assertTrue(Tariffs.all.any { it.kind == k })
     }
     @Test fun preisstufen() {
         val d = (1..24).map { it / 100.0 }

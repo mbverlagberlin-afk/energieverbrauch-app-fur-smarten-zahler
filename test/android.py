@@ -75,6 +75,13 @@ try:
     if sum(bool(re.fullmatch(r'[\d.,]+', x)) for x in t) < 2: fail('Verbrauchswerte fehlen')
     hoch(); tap('Jahr'); time.sleep(2); runter(); tap('Strom'); hoch(); runter(); wait('Angaben in'); shot('5_strom_jahr')
 
+    # Tarif auswählen: Die Kosten müssen danach auf der Übersicht stehen.
+    tap('Einstellungen'); time.sleep(1); runter()
+    tap('Wasser'); wait('Wasser: Tarif'); tap('Kaltwasser mit Abwasser, Wohnung im Mehrfamilienhaus'); time.sleep(1); shot('5_tarif'); tap('Tarif speichern'); wait('Deine Tarife')
+    tap('Übersicht'); hoch(); runter(); runter()
+    if not any('€' in x for x in wait('Wasser')): fail('Kosten nach der Tarifwahl fehlen')
+    shot('5_kosten')
+
     adb('push', os.path.join(HERE, 'zaehler.jpg'), '/storage/emulated/0/Pictures/zaehler.jpg')
     sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///storage/emulated/0/Pictures/zaehler.jpg')
     time.sleep(3)

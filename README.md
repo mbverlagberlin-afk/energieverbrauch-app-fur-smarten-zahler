@@ -22,6 +22,11 @@ Mit dynamischem Tarif wird sie auch gelb, wenn der Strom gerade teuer ist und vi
 Börsenpreise kommen von Energy-Charts (Daten: Bundesnetzagentur | SMARD.de, CC BY 4.0), ersatzweise von aWATTar.
 Solange die App offen ist, fragt sie die Leistung jede Minute ab. Tibber liefert über diesen Weg keine aktuelle Leistung.
 
+## Tarife (`Tariffs.kt`)
+Preise für Berlin zum Auswählen, mit Stichtagen: Ändert sich ein Preis, kommt ein weiterer `Step` dazu, dann bleiben alte Kosten richtig. `checked` ist der Tag der letzten Prüfung.
+Quellen: GASAG-Preisblatt, BEW-Preisblatt Stadtwärme Klassik Plus, Berliner Wasserbetriebe, Berliner Stadtwerke (auch für den Grundversorger Vattenfall), Tibber, Stromnetz Berlin, Übertragungsnetzbetreiber.
+Aus Vergleichsportalen und nicht vom Anbieter bestätigt: Octopus, Rabot, Ostrom, tado°. Zu prüfen: Wasserpreise 2027 (Genehmigung), Stromsteuer ab 2028.
+
 ## Bauen
 `./gradlew testDebugUnitTest assembleRelease`
 

@@ -45,7 +45,8 @@ BÖRSENPREIS UND AMPEL
 • Dynamischen Tarif eintragen und Kosten Stunde für Stunde sehen
 
 KOSTEN IM BLICK
-• Preis und Grundpreis für Strom, Heizung und Wasser eintragen
+• Tarife für Berlin auswählen: Strom, Gas, Fernwärme und Wasser
+• Oder eigenen Preis und Grundpreis eintragen
 • Kosten je Zeitraum und zusammen
 • Mehr oder weniger als davor? Steht direkt dabei
 

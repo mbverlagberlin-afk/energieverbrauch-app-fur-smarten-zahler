@@ -65,6 +65,8 @@ fun SettingsScreen() {
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) scope.launch { message = withContext(Dispatchers.IO) { exportCsv(ctx, uri) } }
     }
+    var picking by remember { mutableStateOf<Kind?>(null) }
+    picking?.let { k -> TariffPage(k) { picking = null }; return }
     connecting?.let { (p, id) -> ConnectPage(p, id) { connecting = null }; return }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
         Title("Einstellungen")
@@ -99,7 +101,7 @@ fun SettingsScreen() {
                 }
             }
         }
-        Prices(s)
+        TariffCard(s) { picking = it }
         if (meters.any { it.kind == Kind.STROM }) Exchange(s)
         val manual = meters.filter { it.manual }
         if (manual.isNotEmpty()) CardBox {
@@ -128,51 +130,17 @@ fun SettingsScreen() {
 }
 
 @Composable
-private fun Prices(s: Settings) {
-    val ctx = LocalContext.current
-    // Strom und Heizung werden in Cent eingegeben, Wasser in Euro.
-    fun scale(k: Kind) = if (k == Kind.WASSER) 1.0 else 100.0
-    fun text(v: Double) = if (v > 0) plain(v) else ""
-    val fields = remember { mutableStateMapOf<Kind, Pair<String, String>>().apply { Kind.entries.forEach { k -> s.price(k).let { put(k, text(it.perUnit * scale(k)) to text(it.basePerMonth)) } } } }
-    var saved by remember { mutableStateOf(false) }
-    CardBox {
-        Text("Deine Preise", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-        Kind.entries.forEach { k ->
-            val (a, b) = fields.getValue(k)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumberField(a, { fields[k] = it to b; saved = false }, k.title, if (k == Kind.WASSER) "€/m³" else "ct/kWh", Modifier.weight(1f))
-                NumberField(b, { fields[k] = a to it; saved = false }, "Grundpreis", "€/Monat", Modifier.weight(1f))
-            }
-        }
-        val ok = fields.values.all { (a, b) -> listOf(a, b).all { it.isBlank() || parseNumber(it) != null } }
-        Button({
-            fields.forEach { (k, v) -> s.setPrice(k, Price((parseNumber(v.first) ?: 0.0) / scale(k), parseNumber(v.second) ?: 0.0)) }
-            saved = true; Sync.refreshWidgets(ctx)
-        }, enabled = ok) { Text(if (saved) "Gespeichert" else "Preise speichern") }
-    }
-}
-
-@Composable
 private fun Exchange(s: Settings) {
     val ctx = LocalContext.current; val c = LocalPalette.current
+    val dynamic = s.dynamicSince
     var show by remember { mutableStateOf(s.boerse) }
-    var dynamic by remember { mutableStateOf(s.dynamicSince != null) }
-    var extra by remember { mutableStateOf(if (s.surcharge > 0) plain(s.surcharge * 100) else "") }
-    var saved by remember { mutableStateOf(false) }
     CardBox {
         Text("Börsenstrompreis", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-        Toggle("Börsenpreis anzeigen", show) { show = it; s.boerse = it; if (it) Sync.now(ctx) else Sync.refreshWidgets(ctx) }
-        if (show) {
-            Toggle("Ich habe einen dynamischen Tarif", dynamic) { dynamic = it; saved = false; if (!it) { s.setDynamic(false, s.surcharge); Sync.refreshWidgets(ctx) } }
-            if (!dynamic) Text("Mit einem festen Tarif ändert der Börsenpreis deine Rechnung nicht. Er zeigt dann nur, wann Strom gerade günstig oder teuer ist.", color = c.ink2, fontSize = 14.sp)
-            if (dynamic) {
-                Text("Trag ein, was zum Börsenpreis dazukommt: Netz, Abgaben und Anbieter, mit Mehrwertsteuer. Das steht in deinem Vertrag. Die Mehrwertsteuer auf den Börsenpreis rechnet die App selbst dazu.", color = c.ink2, fontSize = 14.sp)
-                NumberField(extra, { extra = it; saved = false }, "Aufschlag", "ct/kWh", Modifier.fillMaxWidth())
-                Button({ s.setDynamic(true, (parseNumber(extra) ?: 0.0) / 100); saved = true; Sync.refreshWidgets(ctx) }, enabled = parseNumber(extra) != null) { Text(if (saved) "Gespeichert" else "Tarif speichern") }
-                s.dynamicSince?.let { Text("Kosten rechnet die App ab ${it.format(de("d. MMMM yyyy"))} mit dem Börsenpreis, davor mit deinem festen Preis.", color = c.ink2, fontSize = 13.sp) }
-            }
-            Text("Preise für Deutschland. Daten: Bundesnetzagentur | SMARD.de (CC BY 4.0), abgerufen über Energy-Charts, ersatzweise aWATTar.", color = c.ink2, fontSize = 13.sp)
-        }
+        // Ein dynamischer Tarif lässt sich ohne Börsenpreis nicht berechnen.
+        if (dynamic == null) Toggle("Börsenpreis anzeigen", show) { show = it; s.boerse = it; if (it) Sync.now(ctx) else Sync.refreshWidgets(ctx) }
+        Text(if (dynamic != null) "Kosten rechnet die App ab ${dynamic.format(de("d. MMMM yyyy"))} mit dem Börsenpreis, davor mit deinem festen Preis."
+            else "Mit einem festen Tarif ändert der Börsenpreis deine Rechnung nicht. Er zeigt dann nur, wann Strom gerade günstig oder teuer ist.", color = c.ink2, fontSize = 14.sp)
+        Text("Preise für Deutschland. Daten: Bundesnetzagentur | SMARD.de (CC BY 4.0), abgerufen über Energy-Charts, ersatzweise aWATTar.", color = c.ink2, fontSize = 13.sp)
     }
 }
 

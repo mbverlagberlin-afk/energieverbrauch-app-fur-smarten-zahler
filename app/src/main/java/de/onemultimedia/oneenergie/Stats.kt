@@ -75,21 +75,31 @@ object Stats {
         }
 
         return Summary(
-            kind, total, total?.let { cost(ctx, kind, it, days, meters) },
+            kind, total, total?.let { cost(ctx, kind, days, meters) },
             change(db, meters, per, period, anchor, now), bars, meters.isNotEmpty(),
             if (total == null) hint(db, meters) else null
         )
     }
 
-    private fun cost(ctx: Context, kind: Kind, total: Double, days: Map<LocalDate, Double>, meters: List<Meter>): Double? {
-        val s = Settings(ctx); val p = s.price(kind)
-        val base = p.basePerMonth * 12 / 365 * days.size
-        val since = s.dynamicSince.takeIf { kind == Kind.STROM && s.boerse }
-        val dyn = if (since == null) emptyList() else days.keys.filter { it >= since }
-        if (dyn.isEmpty()) return if (p.perUnit > 0) total * p.perUnit + base else null
-        val fixed = days.filterKeys { it < since!! }.values.sum()
-        if (fixed > 0 && p.perUnit <= 0) return null
-        return fixed * p.perUnit + dyn.sumOf { dynamicCost(Db.get(ctx), s, it, days.getValue(it), meters) ?: return null } + base
+    /** Rechnet Tag für Tag, weil sich Preise zu einem Datum ändern. Kennt die App für einen Tag keinen Preis, gibt es keine Summe. */
+    private fun cost(ctx: Context, kind: Kind, days: Map<LocalDate, Double>, meters: List<Meter>): Double? {
+        val s = Settings(ctx); val db = Db.get(ctx)
+        val rules = CostRules(s, kind)
+        return days.entries.sumOf { (day, v) ->
+            val units = if (rules.dynamic(day)) dynamicCost(db, s, day, v, meters) ?: return null
+            else rules.fixed(day).also { if (it <= 0) return null } * v
+            units + rules.base(day) * 12 / 365
+        }
+    }
+
+    /** Merkt sich die Preise je Monat: Preise ändern sich nur zum Monatsanfang, ein Jahr hat sonst Hunderte gleiche Abfragen. */
+    private class CostRules(val s: Settings, val kind: Kind) {
+        private val since = s.dynamicSince.takeIf { kind == Kind.STROM && s.boerse }
+        private val prices = HashMap<Long, Double>(); private val bases = HashMap<Pair<Long, Boolean>, Double>()
+        private fun month(d: LocalDate) = d.year * 12L + d.monthValue
+        fun dynamic(d: LocalDate) = since != null && d >= since
+        fun fixed(d: LocalDate) = prices.getOrPut(month(d)) { s.price(kind, d).perUnit }
+        fun base(d: LocalDate) = bases.getOrPut(month(d) to dynamic(d)) { s.base(kind, d) }
     }
 
     /** Stunde für Stunde mit dem Preis dieser Stunde. Verbrauch ohne Stundenwert bekommt den Mittelpreis des Tages. */
@@ -97,8 +107,8 @@ object Stats {
         val price = hourly(db.prices(day.startSec(), day.plusDays(1).startSec())).ifEmpty { return null }
         val mean = price.values.average()
         var sum = 0.0; var known = 0.0
-        for (m in meters) for ((h, v) in db.hours(m.id, day)) { sum += v * s.endPrice(price[h] ?: mean); known += v }
-        return sum + (total - known) * s.endPrice(mean)
+        for (m in meters) for ((h, v) in db.hours(m.id, day)) { sum += v * s.endPrice(price[h] ?: mean, day); known += v }
+        return sum + (total - known) * s.endPrice(mean, day)
     }
 
     /** Vergleicht nur gleich lange Abschnitte: laufende Tage bis zur vollen Stunde, sonst nur abgeschlossene Tage. */

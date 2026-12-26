@@ -67,9 +67,21 @@ class ScreenTest {
         seed(); rule.setContent { AppTheme(false) { Root() } }
         await("Börsenpreis jetzt"); await("Verbrauch jetzt"); await("Am günstigsten")
         rule.onNodeWithText("Dynamischen Tarif eintragen", substring = true).performScrollTo().performClick(); await("Smarte Zähler")
-        rule.onNodeWithText("Ich habe einen dynamischen Tarif").performScrollTo().performClick(); await("Aufschlag")
-        rule.onNodeWithText("Aufschlag").performScrollTo().performClick().performTextInput("18,5")
-        rule.onNodeWithText("Tarif speichern").performScrollTo().performClick(); await("Gespeichert"); shot("10_boerse_einstellung")
+        rule.onNodeWithText("Deine Tarife").performScrollTo(); shot("10_tarife")
+        rule.onNode(hasText("Strom") and hasText("Eigener Preis")).performScrollTo().performClick(); await("Strom: Tarif"); shot("12_strom_tarif")
+        rule.onNodeWithText("Tibber Smart Dynamic").performScrollTo().performClick(); shot("13_strom_liste")
+        rule.onNodeWithText("Tarif speichern").performScrollTo().performClick(); await("Deine Tarife")
+        for ((k, t, n) in listOf(Triple("Heizung", "GASAG Grundversorgung bis", "14_heizung"), Triple("Wasser", "Kaltwasser mit Abwasser, Wohnung", "15_wasser"))) {
+            rule.onNode(hasText(k) and hasText("Eigener Preis")).performScrollTo().performClick(); await("$k: Tarif")
+            rule.onNodeWithText(t, substring = true).performScrollTo().performClick(); shot(n)
+            rule.onNodeWithText("Tarif speichern").performScrollTo().performClick(); await("Deine Tarife")
+        }
+        rule.onNodeWithText("Deine Tarife").performScrollTo(); shot("16_tarife_neu")
+        rule.onNode(hasText("Strom") and hasText("Tibber Smart Dynamic")).performClick(); await("Strom: Tarif")
+        rule.onNodeWithText("Eigener dynamischer Tarif").performScrollTo().performClick(); rule.onNodeWithText("Tarif speichern").assertIsNotEnabled()
+        rule.onNodeWithText("Aufschlag").performScrollTo().performClick().performTextInput("18,5"); rule.onNodeWithText("Tarif speichern").assertIsEnabled()
+        rule.onNodeWithText("Tarif speichern").performScrollTo().performClick(); await("Deine Tarife")
+        assertEquals(.185, Settings(ctx).surcharge(LocalDate.now()), 1e-9)
         rule.onNodeWithText("Übersicht").performClick(); await("Dein Strompreis jetzt"); shot("11_dynamisch")
     }
 

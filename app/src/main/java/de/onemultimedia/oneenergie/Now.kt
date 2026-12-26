@@ -50,8 +50,8 @@ object NowCalc {
         val meters = db.meters().filter { it.kind == Kind.STROM }
         if (meters.isEmpty()) return null
         val today = now.toLocalDate(); val sec = now.atZone(zone).toEpochSecond()
-        val dynamic = s.boerse && s.dynamicSince != null
-        fun shown(v: Double) = if (dynamic) s.endPrice(v) else v
+        val dynamic = s.isDynamic(today)
+        fun shown(v: Double, day: LocalDate = today) = if (dynamic) s.endPrice(v, day) else v
         val slots = if (s.boerse) db.prices(today.startSec(), today.plusDays(2).startSec()) else emptyList()
         val end = today.plusDays(1).startSec()
         val hours = hourly(slots.filter { it.ts < end })
@@ -84,15 +84,15 @@ object NowCalc {
             level, title, reason, pace?.used, pace?.usual, pace?.until ?: 0, watt, if (watt != null && rate != null) watt / 1000 * rate else null,
             price, pl, dynamic,
             hours.toSortedMap().map { (t, v) -> PriceHour(t.hour(), shown(v), priceLevel(v, hours.values), sec >= t && sec < t + 3600) },
-            tip(slots, sec, today, ::shown), s.boerseError.takeIf { s.boerse && slot == null }
+            tip(slots, sec, today) { v, d -> shown(v, d) }, s.boerseError.takeIf { s.boerse && slot == null }
         )
     }
 
-    private fun tip(slots: List<Slot>, sec: Long, today: LocalDate, shown: (Double) -> Double): String? {
+    private fun tip(slots: List<Slot>, sec: Long, today: LocalDate, shown: (Double, LocalDate) -> Double): String? {
         val (t, v) = cheapest(hourly(slots).filterKeys { it + 3600 > sec }) ?: return null
         val word = if (t.toDate() == today) "heute" else "morgen"
         return if (sec >= t) "Jetzt ist die günstigste Zeit, noch bis ${(t + 7200).hour()} Uhr"
-        else "Am günstigsten: $word ${t.hour()}–${(t + 7200).hour()} Uhr für ${cent(shown(v))}"
+        else "Am günstigsten: $word ${t.hour()}–${(t + 7200).hour()} Uhr für ${cent(shown(v, t.toDate()))}"
     }
 }
 
