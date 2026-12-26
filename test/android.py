@@ -54,6 +54,10 @@ def tap(text, last=False, secs=20):
         time.sleep(1)
     fail(f'„{text}“ ist nicht zum Antippen da')
 
+# Über der Übersicht steht die Karte „Jetzt“, der Rest liegt darunter.
+def runter(): sh('input swipe 540 1700 540 700 600'); time.sleep(1.5)
+def hoch(): sh('input swipe 540 700 540 1900 300'); time.sleep(1.5)
+
 ha = subprocess.Popen(['node', os.path.join(HERE, 'homeassistant.mjs')], stdout=sys.stdout)
 try:
     adb('reverse', 'tcp:8123', 'tcp:8123')
@@ -66,10 +70,10 @@ try:
     tap('http://homeassistant.local:8123'); sh('input keyevent 123; input keyevent ' + ' '.join(['67'] * 40)); sh('input text http://127.0.0.1:8123')
     sh('input keyevent 61'); sh('input text test'); shot('2_anmelden'); sh('input keyevent 111'); time.sleep(1)
     tap('Verbinden'); wait('Netzbezug'); tap('Strom'); tap('Wasser'); shot('3_zaehler'); tap('Übernehmen')
-    wait('Zuletzt abgeholt'); tap('Übersicht'); wait('Börsenpreis jetzt'); wait('Verbrauch jetzt'); t = wait('üblich'); print('Karte:', t[:14]); shot('4_jetzt'); tap('Monat'); t = wait('Mein Verbrauch'); time.sleep(3); t = texts(); shot('4_monat')
+    wait('Zuletzt abgeholt'); tap('Übersicht'); wait('Börsenpreis jetzt'); wait('Verbrauch jetzt'); t = wait('üblich'); print('Karte:', t[:14]); shot('4_jetzt'); tap('Monat'); wait('Mein Verbrauch'); time.sleep(3); runter(); t = texts(); shot('4_monat')
     # Der Testserver liefert Strom und Wasser, beides muss als Zahl ankommen.
     if sum(bool(re.fullmatch(r'[\d.,]+', x)) for x in t) < 2: fail('Verbrauchswerte fehlen')
-    tap('Jahr'); time.sleep(2); tap('Strom'); wait('Balken antippen'); shot('5_strom_jahr')
+    hoch(); tap('Jahr'); time.sleep(2); runter(); tap('Strom'); hoch(); runter(); wait('Angaben in'); shot('5_strom_jahr')
 
     adb('push', os.path.join(HERE, 'zaehler.jpg'), '/storage/emulated/0/Pictures/zaehler.jpg')
     sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///storage/emulated/0/Pictures/zaehler.jpg')

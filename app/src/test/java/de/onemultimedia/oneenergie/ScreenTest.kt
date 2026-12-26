@@ -66,7 +66,7 @@ class ScreenTest {
     @Test fun jetztKarte() {
         seed(); rule.setContent { AppTheme(false) { Root() } }
         await("Börsenpreis jetzt"); await("Verbrauch jetzt"); await("Am günstigsten")
-        rule.onNodeWithText("Hier eintragen", substring = true).performScrollTo().performClick(); await("Smarte Zähler")
+        rule.onNodeWithText("Dynamischen Tarif eintragen", substring = true).performScrollTo().performClick(); await("Smarte Zähler")
         rule.onNodeWithText("Ich habe einen dynamischen Tarif").performScrollTo().performClick(); await("Aufschlag")
         rule.onNodeWithText("Aufschlag").performScrollTo().performClick().performTextInput("18,5")
         rule.onNodeWithText("Tarif speichern").performScrollTo().performClick(); await("Gespeichert"); shot("10_boerse_einstellung")

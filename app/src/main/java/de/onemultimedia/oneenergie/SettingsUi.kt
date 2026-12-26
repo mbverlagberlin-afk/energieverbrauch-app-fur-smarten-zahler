@@ -164,6 +164,7 @@ private fun Exchange(s: Settings) {
         Toggle("Börsenpreis anzeigen", show) { show = it; s.boerse = it; if (it) Sync.now(ctx) else Sync.refreshWidgets(ctx) }
         if (show) {
             Toggle("Ich habe einen dynamischen Tarif", dynamic) { dynamic = it; saved = false; if (!it) { s.setDynamic(false, s.surcharge); Sync.refreshWidgets(ctx) } }
+            if (!dynamic) Text("Mit einem festen Tarif ändert der Börsenpreis deine Rechnung nicht. Er zeigt dann nur, wann Strom gerade günstig oder teuer ist.", color = c.ink2, fontSize = 14.sp)
             if (dynamic) {
                 Text("Trag ein, was zum Börsenpreis dazukommt: Netz, Abgaben und Anbieter, mit Mehrwertsteuer. Das steht in deinem Vertrag. Die Mehrwertsteuer auf den Börsenpreis rechnet die App selbst dazu.", color = c.ink2, fontSize = 14.sp)
                 NumberField(extra, { extra = it; saved = false }, "Aufschlag", "ct/kWh", Modifier.fillMaxWidth())

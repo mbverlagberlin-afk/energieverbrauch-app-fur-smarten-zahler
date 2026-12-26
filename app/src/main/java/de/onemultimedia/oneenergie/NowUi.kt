@@ -66,7 +66,7 @@ fun NowCard(n: Now, onSettings: () -> Unit) {
         n.tip?.let { Text(it, fontSize = 14.sp) }
         n.error?.let { Text(it, color = c.error, fontSize = 14.sp) }
         if (n.price != null && !n.dynamic) Text(
-            "Börsenpreis ohne Steuern und Netzkosten. Mit einem festen Tarif ändert er deine Rechnung nicht. Dynamischer Tarif? Hier eintragen.",
+            "Ohne Steuern und Netzkosten. Dynamischen Tarif eintragen",
             Modifier.clickable(onClick = onSettings).padding(vertical = 4.dp), color = c.ink2, fontSize = 13.sp
         )
     }

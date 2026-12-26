@@ -22,6 +22,15 @@ jobs:
         with: { path: ~/.m2/repository/org/robolectric, key: robolectric-4.14.1-34 }
       # Maven Central drosselt manchmal, der Spiegel von Google liefert dieselben Dateien.
       - run: ./gradlew testDebugUnitTest assembleDebug -ProbolectricRepo=https://maven-central.storage.googleapis.com/maven2
+      # Nur ein Hinweis: Fällt eine Quelle aus, nimmt die App die andere.
+      - name: Börsenpreis-Quellen fragen
+        continue-on-error: true
+        run: |
+          D=$(TZ=Europe/Berlin date +%F)
+          E=$(curl -s -m 30 -w ' HTTP %{http_code}' "https://api.energy-charts.info/price?bzn=DE-LU&start=$D&end=$D")
+          A=$(curl -s -m 30 -w ' HTTP %{http_code}' "https://api.awattar.de/v1/marketdata")
+          echo "::notice title=Energy-Charts::${E:0:300} … ${E: -120}"
+          echo "::notice title=aWATTar::${A:0:200} … ${A: -60}"
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: app/build/outputs/apk/debug/app-debug.apk }
 
