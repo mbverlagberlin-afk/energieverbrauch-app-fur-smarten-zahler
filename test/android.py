@@ -76,6 +76,7 @@ try:
     hoch(); tap('Jahr'); time.sleep(2); runter(); tap('Strom'); hoch(); runter(); wait('Angaben in'); shot('5_strom_jahr')
 
     # Tarif auswählen: Die Kosten müssen danach auf der Übersicht stehen.
+    hoch(); hoch(); tap('Zurück'); time.sleep(1)  # Die App merkt sich sonst die Strom-Seite
     tap('Einstellungen'); time.sleep(1); runter()
     tap('Wasser'); wait('Wasser: Tarif'); tap('Kaltwasser mit Abwasser, Wohnung im Mehrfamilienhaus'); time.sleep(1); shot('5_tarif'); tap('Tarif speichern'); wait('Deine Tarife')
     tap('Übersicht'); hoch(); runter(); runter()
