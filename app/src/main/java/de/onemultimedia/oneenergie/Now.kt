@@ -5,13 +5,26 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 
+/** Zählerstand mit Zeitpunkt, in der Einheit, die auf dem Zähler steht. */
+class Stand(val name: String, val value: Double, val unit: String, val ts: Long) {
+    val time: String get() = java.time.Instant.ofEpochSecond(ts).atZone(zone).let {
+        if (it.toLocalDate() == java.time.LocalDate.now()) it.format(de("HH:mm:ss")) + " Uhr" else it.format(de("d. MMM, HH:mm")) + " Uhr"
+    }
+}
+
+/** Vom Anbieter gemeldet oder zuletzt selbst abgelesen, das Neuere gewinnt. */
+fun stands(ctx: Context, meters: List<Meter>): List<Stand> = meters.mapNotNull { m ->
+    val read = Db.get(ctx).readings(m.id).lastOrNull()?.let { it.value to it.ts }
+    listOfNotNull(Settings(ctx).counter(m.id), read).maxByOrNull { it.second }?.let { (v, t) -> Stand(m.name, v, m.unit, t) }
+}
+
 class PriceHour(val hour: Int, val eur: Double, val level: Level, val current: Boolean)
 
 /** Alles für die Karte „Jetzt“. Preise sind Endpreise, wenn ein dynamischer Tarif eingetragen ist, sonst reine Börsenpreise. */
 class Now(
     val level: Level?, val title: String, val reason: String?,
     val used: Double?, val usual: Double?, val until: Int,
-    val watt: Double?, val perHour: Double?,
+    val watt: Double?, val perHour: Double?, val stands: List<Stand>, val noStand: String?,
     val price: Double?, val priceLevel: Level?, val dynamic: Boolean,
     val today: List<PriceHour>, val tip: String?, val error: String?
 )
@@ -59,7 +72,7 @@ object NowCalc {
         val pl = slot?.let { priceLevel(it.eur, hours.values) }
         val price = slot?.let { shown(it.eur) }
 
-        val watt = liveWatt(ctx, meters)
+        val watt = liveWatt(ctx, meters); val stands = stands(ctx, meters)
         val pace = pace(db, meters, now)
         val rate = if (dynamic) price else s.price(Kind.STROM).perUnit.takeIf { it > 0 }
         val usageLevel = pace?.let(::paceLevel)
@@ -82,6 +95,7 @@ object NowCalc {
         }
         return Now(
             level, title, reason, pace?.used, pace?.usual, pace?.until ?: 0, watt, if (watt != null && rate != null) watt / 1000 * rate else null,
+            stands, "Tibber liefert keinen Zählerstand.".takeIf { stands.isEmpty() && db.connections().any { c -> c.provider == Provider.TIBBER && meters.any { it.connectionId == c.id } } },
             price, pl, dynamic,
             hours.toSortedMap().map { (t, v) -> PriceHour(t.hour(), shown(v), priceLevel(v, hours.values), sec >= t && sec < t + 3600) },
             tip(slots, sec, today) { v, d -> shown(v, d) }, s.boerseError.takeIf { s.boerse && slot == null }

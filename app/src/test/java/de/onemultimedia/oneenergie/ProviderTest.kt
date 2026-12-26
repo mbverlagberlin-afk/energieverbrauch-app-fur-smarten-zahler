@@ -61,7 +61,8 @@ class ProviderTest {
         assertEquals(24.0, f.days.getValue(today.minusDays(35)), 1e-6)
         assertEquals((System.currentTimeMillis() / 1000 - today.startSec()) / 3600.0, f.days.getValue(today), 0.02)
         assertEquals(1.0, f.hours.getValue(today.minusDays(1).startSec()), 1e-6)
-        assertEquals(685.19, f.live!!.first, 1e-6); assertEquals(685.19, s.live("abc")!!.first, 1e-6)
+        assertEquals(685.19, f.live!!.watt!!, 1e-6)
+        s.live("abc")!!.let { assertEquals(685.19, it.watt!!, 1e-6); assertEquals(counter(System.currentTimeMillis()) / 1e10, it.counter!!, 0.01) }
         assertTrue(seen.all { it.getHeader("Authorization") == "Basic YUBiLmRlOmdlaGVpbQ==" })
         // Kurzer Folgeabruf: auch der erste Tag ist vollständig.
         assertEquals(24.0, s.fetch("abc", today.minusDays(3)).days.getValue(today.minusDays(3)), 1e-6)
@@ -119,7 +120,8 @@ class ProviderTest {
         assertEquals(listOf(Kind.STROM, Kind.WASSER, Kind.HEIZUNG), s.meters().map { it.kind })
         val f = s.fetch("S:p", today.minusMonths(2))
         assertEquals(3, f.days.size); assertEquals(8.5, f.days.getValue(today.withDayOfMonth(1)), 1e-9)
-        assertEquals(111.0, f.live!!.first, 0.0)
+        assertEquals(111.0, f.live!!.watt!!, 0.0); assertEquals(1111.111, f.live!!.counter!!, 1e-9)
+        assertEquals(1111.111, s.live("W:w")!!.counter!!, 1e-9)
         assertEquals(1111.111, s.fetch("W:w", today).counter!!.second, 1e-9)
         assertThrows(ProviderException::class.java) { s.fetch("H:h", today) }
     }
@@ -146,6 +148,7 @@ class ProviderTest {
                     val m = JSONObject(text)
                     webSocket.send(when (m.getString("type")) {
                         "auth" -> if (m.getString("access_token") == "gut") """{"type":"auth_ok"}""" else """{"type":"auth_invalid","message":"no"}"""
+                        "subscribe_entities" -> { webSocket.send("""{"id":1,"type":"result","success":true,"result":null}"""); """{"id":1,"type":"event","event":{"a":{"sensor.gas":{"s":"8123456","a":{"unit_of_measurement":"L"},"lc":1.5}}}}""" }
                         "recorder/list_statistic_ids" -> """{"id":1,"type":"result","success":true,"result":[{"statistic_id":"sensor.gas","name":null,"unit_class":"volume"},{"statistic_id":"sensor.kosten","name":null,"unit_class":null}]}"""
                         else -> if (m.getString("period") == "5minute") {
                             // Drei abgeschlossene Abschnitte zu 0,05 kWh, der laufende zählt nicht
@@ -160,7 +163,7 @@ class ProviderTest {
         val s = HomeAssistant(url, "gut")
         assertEquals(listOf("sensor.gas"), s.meters().map { it.id })
         assertEquals(2.5, s.fetch("sensor.gas", today.minusDays(400)).days.getValue(today), 1e-9)
-        assertEquals(600.0, s.live("sensor.gas")!!.first, 1e-6)
+        s.live("sensor.gas")!!.let { assertEquals(600.0, it.watt!!, 1e-6); assertEquals(8123.456, it.counter!!, 1e-9) }
         assertThrows(ProviderException::class.java) { HomeAssistant(url, "falsch").meters() }
         assertThrows(ProviderException::class.java) { HomeAssistant("http://", "x") }
     }

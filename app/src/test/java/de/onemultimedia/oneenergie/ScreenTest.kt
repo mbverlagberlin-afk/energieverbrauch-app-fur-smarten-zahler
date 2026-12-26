@@ -48,7 +48,7 @@ class ScreenTest {
                 hours[day.startSec() + h * 3600L] = v; days.merge(day.toEpochDay(), v, Double::plus)
             }
         }
-        db.putUsage(m, "H", hours); db.putUsage(m, "D", days); s.setLive(m, 342.0, System.currentTimeMillis() / 1000); s.setSynced(con, null)
+        db.putUsage(m, "H", hours); db.putUsage(m, "D", days); s.setLive(db.meters().first(), Live(System.currentTimeMillis() / 1000, 342.0, 18452.731)); s.setSynced(con, null)
         val g = db.addMeter(Kind.HEIZUNG, "Gastherme", "m³", 10.3); val w = db.addMeter(Kind.WASSER, "Kaltwasser", "m³", 1.0)
         var gv = 8123.0; var wv = 512.3
         for (d in 420L downTo 0L step 14) {
@@ -65,7 +65,7 @@ class ScreenTest {
 
     @Test fun jetztKarte() {
         seed(); rule.setContent { AppTheme(false) { Root() } }
-        await("Börsenpreis jetzt"); await("Verbrauch jetzt"); await("Am günstigsten")
+        await("18.452,731 kWh"); await("Börsenpreis jetzt"); await("Verbrauch jetzt"); await("Am günstigsten")
         rule.onNodeWithText("Dynamischen Tarif eintragen", substring = true).performScrollTo().performClick(); await("Smarte Zähler")
         rule.onNodeWithText("Deine Tarife").performScrollTo(); shot("10_tarife")
         rule.onNode(hasText("Strom") and hasText("Eigener Preis")).performScrollTo().performClick(); await("Strom: Tarif"); shot("12_strom_tarif")

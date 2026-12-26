@@ -76,6 +76,13 @@ class Settings(ctx: Context) {
 
     fun live(meterId: Long): Pair<Double, Long>? =
         p.getString("live_$meterId", null)?.split("|")?.let { (w, t) -> w.toDouble() to t.toLong() }
+    /** Letzter vom Anbieter gemeldeter Zählerstand, in der Einheit des Zählers. */
+    fun counter(meterId: Long): Pair<Double, Long>? =
+        p.getString("stand_$meterId", null)?.split("|")?.let { (v, t) -> v.toDouble() to t.toLong() }
+    fun setLive(m: Meter, l: Live) {
+        if (m.kind == Kind.STROM) l.watt?.let { setLive(m.id, it, l.ts) }
+        l.counter?.let { p.edit().putString("stand_${m.id}", "$it|${l.ts}").apply() }
+    }
     fun setLive(meterId: Long, watt: Double, ts: Long) = p.edit().putString("live_$meterId", "$watt|$ts").apply()
 
     fun lastSync(connectionId: Long) = p.getLong("sync_$connectionId", 0)

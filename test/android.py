@@ -67,12 +67,18 @@ try:
     sh(f'am start -n {P}/.MainActivity'); wait('Womit'); shot('1_start')
 
     tap('Stromzähler verbinden'); wait('Smarte Zähler'); tap('Home Assistant'); wait('Adresse')
-    tap('http://homeassistant.local:8123'); sh('input keyevent 123; input keyevent ' + ' '.join(['67'] * 40)); sh('input text http://127.0.0.1:8123')
+    tap('http://homeassistant.local:8123'); sh('input keyevent 123; input keyevent ' + ' '.join(['67'] * 40)); time.sleep(3); sh('input text http://127.0.0.1:8123')
     sh('input keyevent 61'); sh('input text test'); shot('2_anmelden'); sh('input keyevent 111'); time.sleep(1)
     tap('Verbinden'); wait('Netzbezug'); tap('Strom'); tap('Wasser'); shot('3_zaehler'); tap('Übernehmen')
-    wait('Zuletzt abgeholt'); tap('Übersicht'); wait('Börsenpreis jetzt'); wait('Verbrauch jetzt'); t = wait('üblich'); print('Karte:', t[:14]); shot('4_jetzt'); tap('Monat'); wait('Mein Verbrauch'); time.sleep(3); runter(); t = texts(); shot('4_monat')
+    wait('Zuletzt abgeholt'); tap('Übersicht'); wait('Börsenpreis jetzt'); wait('Verbrauch jetzt')
+    stand = lambda: next((x for x in texts() if re.fullmatch(r'[\d.]+,\d{3} kWh', x)), None)
+    a = stand(); time.sleep(40); b = stand(); print('Zählerstand:', a, '->', b, flush=True)
+    if not a or not b or a == b: fail('Zählerstand läuft nicht')
+    t = wait('üblich'); print('Karte:', t[:14]); shot('4_jetzt'); tap('Monat'); wait('Mein Verbrauch'); time.sleep(3); runter(); t = texts(); shot('4_monat')
     # Der Testserver liefert Strom und Wasser, beides muss als Zahl ankommen.
-    if sum(bool(re.fullmatch(r'[\d.,]+', x)) for x in t) < 2: fail('Verbrauchswerte fehlen')
+    zahlen = lambda t: sum(bool(re.fullmatch(r'[\d.,]+', x)) for x in t)
+    if zahlen(t) < 2: runter(); t = texts()
+    if zahlen(t) < 2: fail('Verbrauchswerte fehlen')
     hoch(); tap('Jahr'); time.sleep(2); runter(); tap('Strom'); hoch(); runter(); wait('Angaben in'); shot('5_strom_jahr')
 
     # Tarif auswählen: Die Kosten müssen danach auf der Übersicht stehen.

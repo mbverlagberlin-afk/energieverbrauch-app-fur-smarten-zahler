@@ -62,18 +62,20 @@ object Sync {
         } finally { running.value = false }
     }
 
-    /** Solange die App offen ist: nur die aktuelle Leistung, nicht der ganze Verlauf. Fehler zeigt erst der normale Abruf. */
+    private val pause = HashMap<Long, Long>()
+
+    /** Solange die App offen ist: nur Leistung und Zählerstand, nicht der ganze Verlauf. Nach einem Fehler macht der Anbieter zwei Minuten Pause. Fehler zeigt erst der normale Abruf. */
     suspend fun live(ctx: Context) = lock.withLock {
         withContext(Dispatchers.IO) {
-            val db = Db.get(ctx); val meters = db.meters().filter { it.kind == Kind.STROM }
+            val db = Db.get(ctx); val meters = db.meters()
             Boerse.update(ctx)
             for (c in db.connections()) {
                 val own = meters.filter { it.connectionId == c.id }
-                if (own.isEmpty()) continue
+                if (own.isEmpty() || System.currentTimeMillis() < (pause[c.id] ?: 0)) continue
                 try {
                     val source = sourceFor(c.provider, JSONObject(Vault.open(c.secret)))
-                    for (m in own) source.live(m.remoteId!!)?.let { (w, t) -> Settings(ctx).setLive(m.id, w, t) }
-                } catch (e: ProviderException) { }
+                    for (m in own) source.live(m.remoteId!!)?.let { Settings(ctx).setLive(m, it) }
+                } catch (e: ProviderException) { pause[c.id] = System.currentTimeMillis() + 120_000 }
             }
         }
         Db.changed()
@@ -88,8 +90,8 @@ object Sync {
                 val since = db.lastDay(m.id)?.minusDays(3) ?: LocalDate.now().minusYears(1).withDayOfYear(1)
                 val f = source.fetch(m.remoteId!!, since)
                 store(db, settings, m, f)
-                // Home Assistant liefert die Leistung nur auf eigene Nachfrage. Fehlt sie, bleibt der Verbrauch trotzdem gültig.
-                if (m.kind == Kind.STROM && f.live == null) try { source.live(m.remoteId) } catch (e: ProviderException) { null }?.let { (w, t) -> settings.setLive(m.id, w, t) }
+                // Home Assistant liefert Leistung und Zählerstand nur auf eigene Nachfrage. Fehlt sie, bleibt der Verbrauch trotzdem gültig.
+                if (f.live == null) try { source.live(m.remoteId) } catch (e: ProviderException) { null }?.let { settings.setLive(m, it) }
             }
             null
         } catch (e: CancellationException) { throw e
@@ -102,7 +104,7 @@ object Sync {
         db.putUsage(m.id, "H", f.hours.mapValues { it.value * m.factor })
         db.putUsage(m.id, "D", f.days.entries.associate { it.key.toEpochDay() to it.value * m.factor })
         f.counter?.let { (t, v) -> db.putDailyReading(m.id, t, v) }
-        f.live?.let { (w, t) -> settings.setLive(m.id, w, t) }
+        f.live?.let { settings.setLive(m, it) }
     }
 
     suspend fun updateWidgets(ctx: Context) {

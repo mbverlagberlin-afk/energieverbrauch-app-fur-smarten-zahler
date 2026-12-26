@@ -25,19 +25,22 @@ class ProviderException(message: String) : Exception(message)
 /** Ein beim Anbieter gefundener Zähler. [kind] ist null, wenn der Anbieter die Art nicht verrät. */
 data class RemoteMeter(val id: String, val name: String, val kind: Kind?, val unit: String)
 
+/** Was der Zähler gerade meldet: Leistung in Watt und Zählerstand in der Einheit des Zählers. Was der Anbieter nicht liefert, ist null. */
+class Live(val ts: Long, val watt: Double?, val counter: Double?)
+
 /** Ergebnis eines Abrufs. Verbrauch in der Einheit des Zählers, noch ohne Faktor. */
 class Fetched(
     val hours: Map<Long, Double> = emptyMap(),
     val days: Map<LocalDate, Double> = emptyMap(),
     val counter: Pair<Long, Double>? = null,
-    val live: Pair<Double, Long>? = null
+    val live: Live? = null
 )
 
 interface Source {
     fun meters(): List<RemoteMeter>
     fun fetch(meterId: String, since: LocalDate): Fetched
-    /** Aktuelle Leistung in Watt mit Zeitpunkt. Null, wenn der Anbieter sie nicht liefert. */
-    fun live(meterId: String): Pair<Double, Long>? = null
+    /** Aktueller Stand ohne Verlauf. Null, wenn der Anbieter nichts davon liefert. */
+    fun live(meterId: String): Live? = null
 }
 
 fun sourceFor(p: Provider, secret: JSONObject): Source = when (p) {
@@ -121,12 +124,18 @@ class Inexogy(user: String, password: String, private val base: HttpUrl = "https
         // Der jüngste Stand ergänzt die laufende Stunde.
         if (points.isEmpty() || ts > points.lastKey()) v.number(field)?.let { points[ts] = it / scale }
         val hours = spreadHours(points.toList()).filterKeys { it >= start }
-        Fetched(hours, hours.byDay(), live = if (gas) null else v.number("power")?.let { it / 1000 to ts })
+        Fetched(hours, hours.byDay(), live = live(ts, v))
     }
 
     override fun live(meterId: String) = parsing(name) {
         val last = JSONObject(get("last_reading", "meterId" to meterId))
-        last.getJSONObject("values").number("power")?.let { it / 1000 to last.getLong("time") / 1000 }
+        live(last.getLong("time") / 1000, last.getJSONObject("values"))
+    }
+
+    /** Gaszähler melden zusätzlich umgerechnete Energie, auf dem Zähler steht aber das Volumen. */
+    private fun live(ts: Long, v: JSONObject): Live {
+        val volume = v.number("volume")
+        return if (volume != null) Live(ts, null, volume / 1e3) else Live(ts, v.number("power")?.let { it / 1000 }, v.number("energy")?.let { it / 1e10 })
     }
 }
 
@@ -194,10 +203,8 @@ class Powerfox(user: String, password: String, private val base: HttpUrl = "http
     override fun fetch(meterId: String, since: LocalDate): Fetched = parsing(name) {
         val type = meterId.substringBefore(':'); val id = meterId.substringAfter(':')
         if (type == "W" || type == "H") {
-            val c = JSONObject(get("$id/current", "unit" to "kwh"))
-            val v = if (type == "H") c.number("KiloWattHour")
-            else listOfNotNull(c.number("CubicMeterCold"), c.number("CubicMeterWarm")).takeIf { it.isNotEmpty() }?.sum()
-            return@parsing Fetched(counter = v?.let { c.getLong("Timestamp") to it })
+            val l = live(meterId)
+            return@parsing Fetched(counter = l?.counter?.let { l.ts to it }, live = l)
         }
         fun report(vararg q: Pair<String, String>): Map<Long, Double> {
             val r = JSONObject(get("$id/report", *q))
@@ -219,9 +226,15 @@ class Powerfox(user: String, password: String, private val base: HttpUrl = "http
         Fetched(hours, days.filterKeys { it <= today }, live = live(meterId))
     }
 
-    override fun live(meterId: String): Pair<Double, Long>? = parsing(name) {
-        if (!meterId.startsWith("S:")) return@parsing null
-        JSONObject(get("${meterId.substringAfter(':')}/current", "unit" to "kwh")).let { c -> c.number("Watt")?.let { it to c.getLong("Timestamp") } }
+    override fun live(meterId: String): Live? = parsing(name) {
+        val type = meterId.substringBefore(':')
+        if (type == "G") return@parsing null
+        val c = JSONObject(get("${meterId.substringAfter(':')}/current", "unit" to "kwh"))
+        Live(c.getLong("Timestamp"), c.number("Watt"), when (type) {
+            "S" -> c.number("A_Plus")
+            "H" -> c.number("KiloWattHour")
+            else -> listOfNotNull(c.number("CubicMeterCold"), c.number("CubicMeterWarm")).takeIf { it.isNotEmpty() }?.sum()
+        })
     }
 }
 
@@ -231,7 +244,8 @@ class HomeAssistant(url: String, private val token: String) : Source {
     private val base = (if ("://" in url) url else "http://$url").trim().trimEnd('/').toHttpUrlOrNull()
         ?: throw ProviderException("Die Adresse von Home Assistant ist ungültig.")
 
-    private fun command(cmd: JSONObject): Any {
+    /** Mit [event] kommt nicht die Bestätigung zurück, sondern die erste Meldung des Abos. */
+    private fun command(cmd: JSONObject, event: Boolean = false): Any {
         val q = LinkedBlockingQueue<Any>()
         val ws = http.newWebSocket(Request.Builder().url(base.newBuilder().addPathSegments("api/websocket").build()).build(), object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) { q.put(text) }
@@ -240,7 +254,7 @@ class HomeAssistant(url: String, private val token: String) : Source {
         })
         try {
             while (true) {
-                val m = when (val x = q.poll(60, TimeUnit.SECONDS)) {
+                val m = when (val x = q.poll(if (event) 15 else 60, TimeUnit.SECONDS)) {
                     null -> throw ProviderException("Home Assistant antwortet nicht.")
                     is Exception -> throw x
                     else -> JSONObject(x as String)
@@ -251,8 +265,9 @@ class HomeAssistant(url: String, private val token: String) : Source {
                     "auth_ok" -> ws.send(cmd.put("id", 1).toString())
                     "result" -> {
                         if (!m.optBoolean("success")) throw ProviderException("Home Assistant: ${m.optJSONObject("error")?.optString("message")}")
-                        return m.get("result")
+                        if (!event) return m.get("result")
                     }
+                    "event" -> return m.get("event")
                 }
             }
         } finally { ws.cancel() }
@@ -286,8 +301,29 @@ class HomeAssistant(url: String, private val token: String) : Source {
         Fetched(hours, stats(meterId, since, "day").byDay() + hours.byDay())
     }
 
+    override fun live(meterId: String): Live? {
+        val p = power(meterId)
+        // Manche Sensoren sind nicht lesbar, die Leistung soll dann trotzdem kommen.
+        val c = try { counter(meterId) } catch (e: ProviderException) { null }
+        return if (p == null && c == null) null else Live(if (c != null) System.currentTimeMillis() / 1000 else p!!.second, p?.first, c)
+    }
+
+    /** Der Sensorwert von genau jetzt. Statistiken mit Doppelpunkt im Namen haben keinen Sensor. */
+    private fun counter(id: String): Double? = parsing(name) {
+        if (':' in id) return@parsing null
+        val e = command(JSONObject().put("type", "subscribe_entities").put("entity_ids", JSONArray().put(id)), event = true) as JSONObject
+        val s = e.optJSONObject("a")?.optJSONObject(id) ?: return@parsing null
+        val v = s.optString("s").toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@parsing null
+        when (s.optJSONObject("a")?.optString("unit_of_measurement")) {
+            "kWh", "m³" -> v
+            "Wh", "L" -> v / 1000
+            "MWh" -> v * 1000
+            else -> null
+        }
+    }
+
     /** Aus den Fünf-Minuten-Werten: mittlere Leistung der letzten abgeschlossenen Viertelstunde. */
-    override fun live(meterId: String): Pair<Double, Long>? = parsing(name) {
+    private fun power(meterId: String): Pair<Double, Long>? = parsing(name) {
         val now = System.currentTimeMillis() / 1000
         val v = stats(meterId, now - 1800, "5minute").filterKeys { it + 300 <= now }.toSortedMap().entries.toList().takeLast(3)
         if (v.isEmpty()) null else v.sumOf { it.value } * 3_600_000 / (v.size * 300) to v.last().key + 300

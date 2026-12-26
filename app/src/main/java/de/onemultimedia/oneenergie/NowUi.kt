@@ -48,6 +48,21 @@ private fun Line(name: String, value: String, note: String? = null) {
     }
 }
 
+/** Zählerstand mit drei Nachkommastellen, damit man ihn laufen sieht. */
+@Composable
+fun StandLines(stands: List<Stand>, big: Boolean = false) {
+    val c = LocalPalette.current
+    stands.forEach { s ->
+        Column(Modifier.fillMaxWidth()) {
+            Text(if (stands.size > 1) "Zählerstand ${s.name}" else "Zählerstand", color = c.ink2, fontSize = 14.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${num(s.value, 3)} ${s.unit}", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = if (big) 26.sp else 16.sp)
+                Text(s.time, color = c.ink2, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
 @Composable
 fun NowCard(n: Now, onSettings: () -> Unit) {
     val c = LocalPalette.current
@@ -59,6 +74,8 @@ fun NowCard(n: Now, onSettings: () -> Unit) {
                 n.reason?.let { Text(it, color = c.ink2, fontSize = 14.sp) }
             }
         }
+        StandLines(n.stands, big = true)
+        n.noStand?.let { Text(it, color = c.ink2, fontSize = 14.sp) }
         if (n.used != null && n.usual != null) Line("Heute bis ${n.until} Uhr", "${num(n.used)} kWh", "üblich ${num(n.usual)}")
         n.watt?.let { Line("Verbrauch jetzt", "${num(it, 0)} W", n.perHour?.let { e -> "${cent(e)} pro Stunde" }) }
         n.price?.let { Line(if (n.dynamic) "Dein Strompreis jetzt" else "Börsenpreis jetzt", "${cent(it)}/kWh", n.priceLevel?.word) }

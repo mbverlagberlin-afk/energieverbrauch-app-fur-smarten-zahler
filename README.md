@@ -20,7 +20,7 @@ Die Ampel vergleicht den Verbrauch bis zur letzten vollen Stunde mit dem eigenen
 grün bis 10 % (oder 0,2 kWh) mehr, gelb bis 30 % (oder 0,5 kWh), darüber rot. Unter drei Vergleichstagen zeigt sie nichts an.
 Mit dynamischem Tarif wird sie auch gelb, wenn der Strom gerade teuer ist und viel läuft.
 Börsenpreise kommen von Energy-Charts (Daten: Bundesnetzagentur | SMARD.de, CC BY 4.0), ersatzweise von aWATTar.
-Solange die App offen ist, fragt sie die Leistung jede Minute ab. Tibber liefert über diesen Weg keine aktuelle Leistung.
+Solange die App offen ist, fragt sie Leistung und Zählerstand alle 15 Sekunden ab. Den Zählerstand liefern Inexogy, Powerfox und Home Assistant (dort der aktuelle Sensorwert). Tibber liefert über diesen Weg beides nicht.
 
 ## Tarife (`Tariffs.kt`)
 Preise für Berlin zum Auswählen, mit Stichtagen: Ändert sich ein Preis, kommt ein weiterer `Step` dazu, dann bleiben alte Kosten richtig. `checked` ist der Tag der letzten Prüfung.

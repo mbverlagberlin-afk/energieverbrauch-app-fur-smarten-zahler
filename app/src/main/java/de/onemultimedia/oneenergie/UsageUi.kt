@@ -65,7 +65,7 @@ import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-private class Usage(val kinds: List<Summary>, val watt: Double?, val empty: Boolean, val errors: List<String>, val now: Now?)
+private class Usage(val kinds: List<Summary>, val watt: Double?, val empty: Boolean, val errors: List<String>, val now: Now?, val stands: Map<Kind, List<Stand>>)
 
 /** Lädt neu, sobald sich etwas in der Datenbank ändert. */
 @Composable
@@ -86,7 +86,9 @@ fun UsageScreen(
         val db = Db.get(x); val meters = db.meters(); val s = Settings(x)
         Usage(
             Kind.entries.map { Stats.summary(x, it, period, anchor) }, liveWatt(x, meters.filter { it.kind == Kind.STROM }), meters.isEmpty(),
-            db.connections().mapNotNull { con -> s.error(con.id)?.let { "${con.provider.title}: $it" } }, NowCalc.load(x)
+            db.connections().mapNotNull { con -> s.error(con.id)?.let { "${con.provider.title}: $it" } }, NowCalc.load(x),
+            // Beim Strom steht er schon oben in der Karte.
+            listOf(Kind.HEIZUNG, Kind.WASSER).associateWith { k -> stands(x, meters.filter { it.kind == k }) }
         )
     }
     val today = LocalDate.now()
@@ -117,8 +119,8 @@ fun UsageScreen(
             if (detail == null) {
                 val costs = data.kinds.mapNotNull { it.cost }
                 if (costs.size > 1) Text("Zusammen ${euro(costs.sum())}", color = c.ink2)
-                data.kinds.forEach { KindCard(it, period, data.watt.takeIf { _ -> it.kind == Kind.STROM && period.range(anchor).second >= today }, onClick = { onDetail(it.kind) }) { onTab(if (it.kind == Kind.STROM) 2 else 1) } }
-            } else Detail(data.kinds.first { it.kind == detail }, period)
+                data.kinds.forEach { KindCard(it, period, data.stands[it.kind].orEmpty(), data.watt.takeIf { _ -> it.kind == Kind.STROM && period.range(anchor).second >= today }, onClick = { onDetail(it.kind) }) { onTab(if (it.kind == Kind.STROM) 2 else 1) } }
+            } else Detail(data.kinds.first { it.kind == detail }, period, data.stands[detail].orEmpty())
         }
         Spacer(Modifier.height(12.dp))
     }
@@ -153,7 +155,7 @@ private fun Figures(s: Summary, period: Period) {
 }
 
 @Composable
-private fun KindCard(s: Summary, period: Period, watt: Double?, onClick: () -> Unit, onSetup: () -> Unit) {
+private fun KindCard(s: Summary, period: Period, stands: List<Stand>, watt: Double?, onClick: () -> Unit, onSetup: () -> Unit) {
     val c = LocalPalette.current
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.card).clickable(onClick = if (s.hasMeter) onClick else onSetup).padding(16.dp),
@@ -167,6 +169,7 @@ private fun KindCard(s: Summary, period: Period, watt: Double?, onClick: () -> U
         }
         if (!s.hasMeter) { Text(if (s.kind == Kind.STROM) "Zähler verbinden" else "Zähler einrichten", color = c.ink2); return@Column }
         Figures(s, period)
+        StandLines(stands)
         if (s.bars.any { it.value != null }) {
             Spacer(Modifier.height(6.dp))
             Canvas(Modifier.fillMaxWidth().height(44.dp)) { drawBars(s.bars, s.bars.maxOf { it.value ?: 0.0 }, 0f, size.width, size.height, c.of(s.kind), c.track, null) }
@@ -197,7 +200,7 @@ internal fun ticks(max: Double): List<Double> {
 }
 
 @Composable
-private fun Detail(s: Summary, period: Period) {
+private fun Detail(s: Summary, period: Period, stands: List<Stand>) {
     val c = LocalPalette.current
     var selected by remember(s) { mutableStateOf<Int?>(null) }
     val max = s.bars.maxOfOrNull { it.value ?: 0.0 } ?: 0.0
@@ -208,6 +211,7 @@ private fun Detail(s: Summary, period: Period) {
     fun show(v: Double) = "${num(v * f, if (litre) 0 else 2)} $unit"
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Figures(s, period)
+        StandLines(stands)
         if (s.bars.none { it.value != null }) {
             if (s.total != null) Text("Ein Stundenverlauf ist für diesen Tag nicht verfügbar. Der Wert ist das Tagesmittel zwischen zwei Ablesungen oder kommt so vom Anbieter.", color = c.ink2, fontSize = 14.sp)
             return@Column

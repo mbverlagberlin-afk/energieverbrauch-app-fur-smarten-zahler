@@ -3,7 +3,7 @@ Zählerheld zeigt, was du an Strom, Heizung und Wasser verbrauchst und was es ko
 MIT SMARTEM ZÄHLER
 • Verbrauch automatisch abholen von Inexogy, Tibber oder Powerfox
 • Eigenes Home Assistant verbinden, zum Beispiel für Shelly oder Tasmota
-• Aktuelle Leistung in Watt, wenn dein Zähler sie liefert
+• Zählerstand und Leistung live, wenn dein Zähler sie liefert
 
 MIT NORMALEM ZÄHLER
 • Zählerstand eintippen oder abfotografieren

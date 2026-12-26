@@ -10,6 +10,7 @@ srv.on('upgrade',(q,s)=>{ console.log('verbunden',q.url)
   const m=JSON.parse(p); console.log(m.type,m.period||'')
   if(m.type=='auth') send(m.access_token=='test'?{type:'auth_ok'}:{type:'auth_invalid'})
   else if(m.type.endsWith('ids')) send({id:m.id,type:'result',success:true,result:[{statistic_id:'sensor.strom',name:'Netzbezug',unit_class:'energy'},{statistic_id:'sensor.wasser',name:'Hauswasser',unit_class:'volume'}]})
+  else if(m.type=='subscribe_entities'){const id=m.entity_ids[0],x=Date.now()/3600e3-494000; send({id:m.id,type:'result',success:true,result:null}); send({id:m.id,type:'event',event:{a:{[id]:{s:String(id=='sensor.strom'?12000+x*.4:500+x*.01),a:{unit_of_measurement:id=='sensor.strom'?'kWh':'m³'},c:'x',lc:Date.now()/1000}}}})}
   else {const id=m.statistic_ids[0],v=id=='sensor.strom'?.4:.01,step=m.period=='5minute'?H/12:m.period=='hour'?H:24*H,a=[];for(let t=Date.parse(m.start_time);t<Date.now();t+=step)a.push({start:t,end:t+step,change:v*Math.min(step,Date.now()-t)/H*(.7+.6*Math.random())});send({id:m.id,type:'result',success:true,result:{[id]:a}})}
  }})})
 srv.listen(8123,'127.0.0.1',()=>console.log('bereit'))
