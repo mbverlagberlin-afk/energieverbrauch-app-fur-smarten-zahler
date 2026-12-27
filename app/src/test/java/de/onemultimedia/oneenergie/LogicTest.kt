@@ -24,6 +24,29 @@ class LogicTest {
         assertEquals(5.0, r.getValue(a), 1e-9); assertEquals(10.0, r.getValue(a.plusDays(4)), 1e-9); assertEquals(100.0, r.values.sum(), 1e-9)
     }
 
+    @Test fun verbrauchJetztVerschwindetNie() {
+        val c = db.addConnection(Provider.INEXOGY, "x", "x"); val m = db.addMeter(Kind.STROM, "S", "kWh", 1.0, c, "r"); val s = Settings(ctx)
+        val now = LocalDate.now().atTime(14, 20).atZone(zone).toEpochSecond(); val h = now - now % 3600
+        fun p(t: Long = now) = power(ctx, db.meters(), t)!!
+        // Noch gar nichts: die Karte sagt es und nennt den Fehler des Abrufs
+        assertNull(p().watt); assertEquals("Noch kein Wert", p().text); s.setSynced(c, "Inexogy bremst."); assertEquals("Inexogy bremst.", p().note)
+        // Nur Stundenwerte: letzte volle Stunde, nicht die laufende
+        fun synced(t: Long) = ctx.getSharedPreferences("einstellungen", 0).edit().putLong("sync_$c", t).commit()
+        synced(now)
+        db.putUsage(m, "H", mapOf(h - 7200 to .3, h - 3600 to .45, h to .1))
+        p().let { assertEquals(450.0, it.watt!!, 1e-9); assertFalse(it.current); assertEquals("Mittel der letzten gemessenen Stunde: 13:00 bis 14:00 Uhr", it.note) }
+        // Frische Meldung gewinnt
+        s.setLive(db.meters().single(), Live(now - 60, 320.0, 5.0)); p().let { assertEquals("320 W", it.text); assertTrue(it.current); assertNull(it.note) }
+        // Ein Abruf ohne Leistung lässt den Wert stehen, nach über einer Stunde mit Uhrzeit
+        s.setLive(db.meters().single(), Live(now, null, 5.0)); assertEquals("320 W", p().text)
+        p(now + 7200).let { assertEquals("320 W", it.text); assertFalse(it.current); assertEquals("Letzte Meldung deines Zählers: 14:19 Uhr", it.note) }
+        // Eine beim Abruf erst halb gemessene Stunde zählt auch später nicht
+        assertEquals(450.0, p(now + 7200 - 1).let { s.setLive(db.meters().single(), Live(now, null, 5.0, silent = true)); p(now + 7200).watt!! }, 1e-9)
+        // Zähler meldet keine Leistung mehr: wieder die Stundenwerte statt „keine Angabe“
+        s.setLive(db.meters().single(), Live(now, null, 5.0, silent = true)); assertEquals(450.0, p().watt!!, 1e-9)
+        assertNull(power(ctx, listOf(Meter(99, Kind.STROM, "Hand", "kWh", 1.0, null, null)), now))
+    }
+
     @Test fun zeitumstellung() {
         val a = LocalDate.of(2026, 10, 25) // 25 Stunden
         val r = spreadDays(listOf(a.startSec() to 0.0, a.plusDays(2).startSec() to 49.0))

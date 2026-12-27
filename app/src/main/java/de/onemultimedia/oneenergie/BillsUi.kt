@@ -49,12 +49,11 @@ private fun percent(v: Double) = (v * 100).roundToInt().let { if (it > 0) "+$it 
 private fun signed(v: Double) = (if (v > 0) "+" else "−") + euro(abs(v))
 
 @Composable
-fun BillsScreen() {
+fun BillsScreen(onAccount: () -> Unit) {
     val c = LocalPalette.current
     var editing by remember { mutableStateOf<Bill?>(null) }
     var adding by remember { mutableStateOf(false) }
     var found by remember { mutableStateOf<Found?>(null) }
-    var page by remember { mutableStateOf<String?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
     val bills = loaded { Db.get(it).bills() }
@@ -62,8 +61,6 @@ fun BillsScreen() {
     val stamp = loaded { (Settings(it).account != null) to Db.get(it).billsOut().toString().hashCode() }
     LaunchedEffect(stamp) { if (stamp?.first == true) problem = Account.sync(ctx) }
     if (adding || editing != null || found != null) { BillForm(editing, bills?.firstOrNull(), found) { adding = false; editing = null; found = null }; return }
-    if (page == "login") { LoginPage { page = null }; return }
-    if (page == "weg") { DeleteAccountPage { page = null }; return }
     var chosen by remember { mutableStateOf<Long?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
         Title("Nebenkosten")
@@ -85,7 +82,7 @@ fun BillsScreen() {
             OutlinedButton({ editing = b }, Modifier.fillMaxWidth().height(48.dp)) { Text("Abrechnung ${b.title} bearbeiten") }
         }
         Button({ adding = true }, Modifier.fillMaxWidth().height(48.dp)) { Text("Abrechnung eintragen") }
-        AccountCard(problem, { problem = null; page = "login" }, { page = "weg" }) { found = it }
+        ReadCard(problem, onAccount) { found = it }
         if (b != null) Text("Der Vergleich hilft beim Einordnen und ersetzt keine Rechtsberatung.", color = c.ink2, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
     }

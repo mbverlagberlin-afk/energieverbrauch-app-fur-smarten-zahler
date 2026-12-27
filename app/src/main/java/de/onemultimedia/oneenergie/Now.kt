@@ -24,10 +24,44 @@ class PriceHour(val hour: Int, val eur: Double, val level: Level, val current: B
 class Now(
     val level: Level?, val title: String, val reason: String?,
     val used: Double?, val usual: Double?, val until: Int,
-    val watt: Double?, val wattText: String?, val wattSpan: String?, val perHour: Double?, val stands: List<Stand>, val noStand: String?,
+    val power: Power?, val perHour: Double?, val stands: List<Stand>, val noStand: String?,
     val price: Double?, val priceLevel: Level?, val dynamic: Boolean,
     val tip: String?, val error: String?
 )
+
+/** Verbrauch in Watt für die Kopfkarte. [watt] ist null, wenn es noch gar keinen Wert gibt. [current]: höchstens eine Stunde alt. */
+class Power(val watt: Double?, val text: String, val note: String?, val current: Boolean)
+
+/**
+ * Der Verbrauch verschwindet nie einfach. Meldet der Zähler gerade nichts, zählt der jüngste bekannte Wert:
+ * die letzte Meldung oder das Mittel der letzten abgerechneten Stunde, jeweils mit Uhrzeit.
+ */
+fun power(ctx: Context, meters: List<Meter>, sec: Long): Power? {
+    val s = Settings(ctx); val db = Db.get(ctx)
+    liveWatt(ctx, meters, sec)?.let { w ->
+        val span = meters.mapNotNull { s.liveSpan(it.id) }.takeIf { it.isNotEmpty() }
+        return Power(w, wattText(ctx, w, meters), span?.let { l -> "Mittel aus dem Zählerstand, ${clock(l.minOf { it.first })} bis ${clock(l.maxOf { it.second })} Uhr" }, true)
+    }
+    val smart = meters.filter { !it.manual }
+    if (smart.isEmpty()) return null
+    val today = sec.toDate()
+    // Nur Stunden, die beim letzten Abruf ganz vorlagen. Eine angefangene Stunde wäre zu niedrig.
+    val hours = HashMap<Long, Double>()
+    for (m in smart) {
+        val until = minOf(sec, s.lastSync(m.connectionId!!), s.counter(m.id)?.second ?: sec)
+        for (d in 0L..2L) db.hours(m.id, today.minusDays(d)).forEach { (t, v) -> if (t + 3600 <= until) hours.merge(t, v, Double::plus) }
+    }
+    val hour = hours.maxByOrNull { it.key }
+    val last = smart.mapNotNull { m -> s.live(m.id)?.let { m to it } }.maxByOrNull { it.second.second }
+    fun day(t: Long) = when (t.toDate()) { today -> ""; today.minusDays(1) -> "gestern, "; else -> t.toDate().format(de("d. MMMM")) + ", " }
+    if (last != null && (hour == null || last.second.second >= hour.key + 3600)) {
+        val (w, t) = last.second
+        return Power(w, wattText(ctx, w, listOf(last.first)), "Letzte Meldung deines Zählers: ${day(t)}${clock(t)} Uhr", false)
+    }
+    if (hour != null) return Power(hour.value * 1000, "ca. ${num(hour.value * 1000, 0)} W", "Mittel der letzten gemessenen Stunde: ${day(hour.key)}${clock(hour.key)} bis ${clock(hour.key + 3600)} Uhr", false)
+    val error = db.connections().filter { c -> smart.any { it.connectionId == c.id } }.firstNotNullOfOrNull { s.error(it.id) }
+    return Power(null, "Noch kein Wert", error ?: "Sobald dein Zähler Werte liefert, stehen sie hier.", false)
+}
 
 /** Verbrauch bis zur letzten vollen Stunde und das eigene Mittel für genau dieselben Stunden. */
 class Pace(val used: Double, val usual: Double, val until: Int, val usualNow: Double?)
@@ -80,7 +114,7 @@ object NowCalc {
         val pl = slot?.let { priceLevel(it.eur, hours.values) }
         val price = slot?.let { shown(it.eur) }
 
-        val watt = liveWatt(ctx, meters); val stands = stands(ctx, meters)
+        val power = power(ctx, meters, sec); val watt = power?.watt?.takeIf { power.current }; val stands = stands(ctx, meters)
         val pace = pace(db, meters, now)
         val rate = if (dynamic) price else s.price(Kind.STROM).perUnit.takeIf { it > 0 }
         val usageLevel = pace?.let(::paceLevel)
@@ -102,8 +136,7 @@ object NowCalc {
             else -> "${Math.abs(pct)} % ${if (pct > 0) "mehr" else "weniger"} als üblich bis ${pace.until} Uhr."
         }
         return Now(
-            level, title, reason, pace?.used, pace?.usual, pace?.until ?: 0, watt, watt?.let { wattText(ctx, it, meters) } ?: "keine Angabe".takeIf { meters.any { s.liveSilent(it.id) } },
-            if (watt == null) null else meters.mapNotNull { s.liveSpan(it.id) }.takeIf { it.isNotEmpty() }?.let { l -> "Mittel aus dem Zählerstand, ${clock(l.minOf { it.first })} bis ${clock(l.maxOf { it.second })} Uhr" },
+            level, title, reason, pace?.used, pace?.usual, pace?.until ?: 0, power,
             if (watt != null && rate != null) watt / 1000 * rate else null,
             stands, "Tibber liefert keinen Zählerstand.".takeIf { stands.isEmpty() && db.connections().any { c -> c.provider == Provider.TIBBER && meters.any { it.connectionId == c.id } } },
             price, pl, dynamic,

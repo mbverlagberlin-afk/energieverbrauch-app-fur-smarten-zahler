@@ -110,8 +110,7 @@ class ScreenTest {
         await("getauscht"); rule.onNodeWithText("Speichern").assertIsNotEnabled()
         rule.onNodeWithText("Zählerstand").performTextReplacement("9999,5")
         rule.onNodeWithText("Speichern").assertIsEnabled().performClick(); await("9999,5 m³")
-        rule.onNodeWithText("Einstellungen").performClick(); await("Smarte Zähler"); shot("6_einstellungen")
-        
+        rule.onNodeWithText("Mehr").performClick(); await("Smarte Zähler"); shot("6_einstellungen")
     }
 
     @Test fun dunkel() {
@@ -168,11 +167,18 @@ class ScreenTest {
         try {
             rule.setContent { AppTheme(false) { Root() } }
             fun await(t: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty() }
-            rule.onNodeWithText("Nebenkosten").performClick(); await("Anmelden oder Konto anlegen"); shot("24_konto_aus")
-            rule.onNodeWithText("Anmelden oder Konto anlegen").performScrollTo().performClick(); await("Neues Konto anlegen")
+            rule.onNodeWithText("Nebenkosten").performClick(); await("Zum Konto"); rule.onNodeWithText("Zum Konto").performScrollTo().performClick()
+            await("Dein Zählerheld-Konto"); shot("24_konto_aus")
+            rule.onNodeWithText("E-Mail").performTextInput("a@example.com"); rule.onNodeWithText("Passwort").performTextInput("geheimes-wort")
+            rule.onNodeWithText("Konto anlegen").assertIsNotEnabled(); rule.onNodeWithText("Ich habe die Datenschutz", substring = true).performScrollTo().performClick()
+            web.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(400).setBody("""{"code":"zhk","message":"Zu dieser E-Mail-Adresse gibt es schon ein Konto. Bitte melde dich an."}"""))
+            rule.onNodeWithText("Konto anlegen").performScrollTo().assertIsEnabled().performClick(); await("gibt es schon ein Konto")
+            assertTrue(web.takeRequest().let { it.path!!.endsWith("/register") && "\"privacy\":true" in it.body.readUtf8() })
+            rule.onNodeWithText("Anmelden").performScrollTo().performClick(); await("Jetzt anmelden"); rule.onNodeWithText("Passwort").performTextClearance(); rule.onNodeWithText("E-Mail").performTextClearance()
             rule.onNodeWithText("E-Mail").performTextInput("a@example.com"); rule.onNodeWithText("Passwort").performTextInput("geheim"); shot("25_anmelden")
             answer("""{"token":"1.x","email":"a@example.com"}"""); answer("""{"bills":[],"credits":1}""")
-            rule.onNodeWithText("Anmelden").performScrollTo().performClick(); await("Noch 1 Auslesung frei"); shot("26_konto_an")
+            rule.onNodeWithText("Jetzt anmelden").performScrollTo().performClick(); await("Noch 1 Auslesung frei"); shot("26_konto_an")
+            answer("""{"bills":[],"credits":1}"""); rule.onNodeWithText("Abrechnung hinzufügen").performScrollTo().performClick(); await("PDF oder Fotos wählen")
         } finally { web.shutdown(); Account.api = api; Account.seal = Vault::seal; Account.open = Vault::open }
     }
 

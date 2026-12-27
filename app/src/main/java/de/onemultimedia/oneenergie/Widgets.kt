@@ -141,7 +141,7 @@ internal fun KindContent(kind: Kind) {
     // Ohne Wert für heute (z. B. von Hand abgelesen) den jüngsten Tag zeigen und auch so benennen.
     val day = if (sums.containsKey(today)) today else sums.keys.maxOrNull()
     val now = if (kind == Kind.STROM) NowCalc.load(ctx) else null
-    val live = now?.watt
+    val live = now?.power?.takeIf { it.watt != null }
     Column(GlanceModifier.frame().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             KindIcon(kind); Spacer(GlanceModifier.width(4.dp)); T(kind.title, 13.sp, ink2)
@@ -150,7 +150,7 @@ internal fun KindContent(kind: Kind) {
         }
         val (v, u) = day?.let { amount(kind, sums.getValue(it)) } ?: ("–" to kind.unit)
         Row(verticalAlignment = Alignment.Bottom) { T(v, 26.sp, bold = true); T(" $u", 13.sp, ink2, mod = GlanceModifier.padding(bottom = 4.dp)) }
-        T((day?.let { Period.TAG.label(it).substringBeforeLast(" 20") } ?: "Noch keine Daten") + (live?.let { " · " + wattText(ctx, it, meters) } ?: "") + (now?.price?.let { " · ${num(it * 100, 0)} ct" } ?: ""), 12.sp, ink2)
+        T((day?.let { Period.TAG.label(it).substringBeforeLast(" 20") } ?: "Noch keine Daten") + (live?.let { (if (it.current) " · " else " · zuletzt ") + it.text } ?: "") + (now?.price?.let { " · ${num(it * 100, 0)} ct" } ?: ""), 12.sp, ink2)
         Spacer(GlanceModifier.height(6.dp))
         val size = LocalSize.current
         val w = (size.width.value - 28).coerceAtLeast(60f); val h = (size.height.value - 122)
@@ -163,8 +163,8 @@ internal fun KindContent(kind: Kind) {
     }
 }
 
-fun liveWatt(ctx: Context, meters: List<Meter>): Double? {
-    val s = Settings(ctx); val now = System.currentTimeMillis() / 1000
+fun liveWatt(ctx: Context, meters: List<Meter>, now: Long = System.currentTimeMillis() / 1000): Double? {
+    val s = Settings(ctx)
     return meters.mapNotNull { s.live(it.id) }.filter { now - it.second < 3600 }.takeIf { it.isNotEmpty() }?.sumOf { it.first }
 }
 

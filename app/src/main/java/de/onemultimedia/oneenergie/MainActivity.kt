@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -62,8 +63,8 @@ fun Root() {
     BackHandler(tab != 0 || detail != null) { if (tab != 0) tab = 0 else detail = null }
     Scaffold(bottomBar = {
         NavigationBar {
-            listOf(Triple(0, "Übersicht", R.drawable.i_bar_chart), Triple(1, "Ablesen", R.drawable.i_speed), Triple(3, "Nebenkosten", R.drawable.i_receipt), Triple(2, "Einstellungen", R.drawable.i_settings)).forEach { (i, t, icon) ->
-                NavigationBarItem(tab == i, { if (tab == i) detail = null; tab = i }, { Icon(painterResource(icon), null) }, label = { Text(t) })
+            listOf(Triple(0, "Übersicht", R.drawable.i_bar_chart), Triple(1, "Ablesen", R.drawable.i_speed), Triple(3, "Nebenkosten", R.drawable.i_receipt), Triple(4, "Konto", R.drawable.i_person), Triple(2, "Mehr", R.drawable.i_settings)).forEach { (i, t, icon) ->
+                NavigationBarItem(tab == i, { if (tab == i) detail = null; tab = i }, { Icon(painterResource(icon), null) }, label = { Text(t, fontSize = 11.sp, letterSpacing = 0.sp, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible) })
             }
         }
     }) { pad ->
@@ -71,7 +72,8 @@ fun Root() {
             when (tab) {
                 0 -> UsageScreen(detail, period, anchor, { detail = it }, { period = it }, { d -> day = d.toString().takeIf { d != LocalDate.now() } }, { tab = it })
                 1 -> ReadingScreen()
-                3 -> BillsScreen()
+                3 -> BillsScreen { tab = 4 }
+                4 -> AccountScreen { tab = 3 }
                 else -> SettingsScreen()
             }
         }

@@ -57,15 +57,14 @@ private fun Stat(name: String, value: String, note: String?, modifier: Modifier)
 fun NowCard(n: Now, onSettings: () -> Unit) {
     val c = LocalPalette.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.hero).padding(20.dp), Arrangement.spacedBy(14.dp)) {
-        n.wattText?.let { w ->
+        n.power?.let { p ->
             Column {
-                Text("Verbrauch jetzt", color = heroInk2, fontSize = 14.sp)
+                Text(if (p.current || p.watt == null) "Verbrauch jetzt" else "Zuletzt gemessener Verbrauch", color = heroInk2, fontSize = 14.sp)
                 Row(Modifier.fillMaxWidth()) {
-                    Text(w, Modifier.alignByBaseline().weight(1f), color = heroInk, fontSize = if (n.watt == null) 24.sp else 44.sp, fontWeight = FontWeight.Bold)
+                    Text(p.text, Modifier.alignByBaseline().weight(1f), color = heroInk, fontSize = if (p.watt == null) 24.sp else 44.sp, fontWeight = FontWeight.Bold)
                     n.perHour?.let { Text("${cent(it)} pro Stunde", Modifier.alignByBaseline(), color = heroInk2, fontSize = 14.sp) }
                 }
-                n.wattSpan?.let { Text(it, color = heroInk2, fontSize = 13.sp) }
-                if (n.watt == null) Text("Dein Zähler meldet seine Leistung nicht und zählt zu grob, um sie auszurechnen.", color = heroInk2, fontSize = 13.sp)
+                p.note?.let { Text(it, color = heroInk2, fontSize = 13.sp) }
             }
         }
         Row(Modifier.clip(RoundedCornerShape(12.dp)).background(heroLine).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

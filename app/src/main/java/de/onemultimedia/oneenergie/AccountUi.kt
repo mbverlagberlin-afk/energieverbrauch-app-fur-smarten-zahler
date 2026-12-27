@@ -3,25 +3,45 @@ package de.onemultimedia.oneenergie
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -29,11 +49,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-/** Konto in „Nebenkosten“: anmelden, auslesen, abmelden. [problem] ist die Meldung vom letzten Abgleich. */
+/** Auslesen in „Nebenkosten“. Ohne Anmeldung führt die Karte zum Konto. [problem] ist die Meldung vom letzten Abgleich. */
 @Composable
-fun AccountCard(problem: String?, onLogin: () -> Unit, onDelete: () -> Unit, onFound: (Found) -> Unit) {
-    val ctx = LocalContext.current; val c = LocalPalette.current; val scope = rememberCoroutineScope(); val link = LocalUriHandler.current
-    val state = loaded { Settings(it).run { Triple(account != null, accountMail, accountCredits) } } ?: return
+fun ReadCard(problem: String?, onAccount: () -> Unit, onFound: (Found) -> Unit) {
+    val ctx = LocalContext.current; val c = LocalPalette.current; val scope = rememberCoroutineScope()
+    val (on, credits) = loaded { Settings(it).run { (account != null) to accountCredits } } ?: return
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files: List<Uri> ->
@@ -44,54 +64,106 @@ fun AccountCard(problem: String?, onLogin: () -> Unit, onDelete: () -> Unit, onF
             busy = false
         }
     }
-    val (on, mail, credits) = state
     CardBox {
+        Text("Abrechnung auslesen lassen", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         if (!on) {
-            Text("Abrechnung auslesen lassen", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text("Mit einem Konto liest Zählerheld deine Abrechnung aus PDF oder Foto. Die erste ist gratis. Außerdem siehst du deine Abrechnungen auch auf der Webseite.", color = c.ink2, fontSize = 14.sp)
-            problem?.let { Text(it, color = c.error, fontSize = 14.sp) }
-            OutlinedButton(onLogin, Modifier.fillMaxWidth().height(48.dp)) { Text("Anmelden oder Konto anlegen") }
-            return@CardBox
-        }
-        Text("Abrechnung auslesen", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-        if (busy) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) { CircularProgressIndicator(); Text("Abrechnung wird gelesen …") }
+            Text("Mit einem Konto liest Zählerheld deine Abrechnung aus PDF oder Foto. Die erste ist gratis.", color = c.ink2, fontSize = 14.sp)
+            OutlinedButton(onAccount, Modifier.fillMaxWidth().height(48.dp)) { Text("Zum Konto") }
+        } else if (busy) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { CircularProgressIndicator(); Text("Abrechnung wird gelesen …") }
         else if (credits > 0) {
             Text("Wähle das PDF oder Fotos aller Seiten. Die Datei bleibt auf dem Handy, nur der erkannte Text wird kurz ausgewertet und nicht gespeichert.", color = c.ink2, fontSize = 14.sp)
             OutlinedButton({ pick.launch(arrayOf("application/pdf", "image/*")) }, Modifier.fillMaxWidth().height(48.dp)) { Text("PDF oder Fotos wählen") }
-            Text(if (credits == 1) "Noch 1 Auslesung frei" else "Noch $credits Auslesungen frei", color = c.ink2, fontSize = 13.sp)
+            Text(creditText(credits), color = c.ink2, fontSize = 13.sp)
         } else {
             Text("Deine Auslesungen sind aufgebraucht. Von Hand eintragen bleibt kostenlos.", color = c.ink2, fontSize = 14.sp)
-            // Google Play erlaubt keinen Verweis auf einen Kauf außerhalb des Play Store.
-            if (!BuildConfig.PLAY) OutlinedButton({ link.openUri(Account.PAGE) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Weitere auf der Webseite kaufen") }
+            BuyButton()
         }
         error?.let { Text(it, color = c.error, fontSize = 14.sp) }
         problem?.let { Text(it, color = c.error, fontSize = 14.sp) }
-        Text("Angemeldet als $mail", color = c.ink2, fontSize = 13.sp)
-        Row { TextButton({ scope.launch { Account.logout(ctx) } }, enabled = !busy) { Text("Abmelden") }; TextButton(onDelete, enabled = !busy) { Text("Konto löschen", color = c.error) } }
+    }
+}
+
+private fun creditText(n: Int) = if (n == 1) "Noch 1 Auslesung frei" else "Noch $n Auslesungen frei"
+
+/** Google Play erlaubt keinen Verweis auf einen Kauf außerhalb des Play Store. */
+@Composable
+private fun BuyButton() {
+    val link = LocalUriHandler.current
+    if (!BuildConfig.PLAY) OutlinedButton({ link.openUri(Account.PAGE) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Weitere auf der Webseite kaufen") }
+}
+
+/** Reiter „Konto“: ohne Anmeldung gleich mit Formular, sonst Guthaben, Abrechnungen und Abmelden. */
+@Composable
+fun AccountScreen(onBills: () -> Unit) {
+    val ctx = LocalContext.current; val c = LocalPalette.current; val scope = rememberCoroutineScope(); val link = LocalUriHandler.current
+    val state = loaded { x -> Settings(x).run { Triple(account != null, accountMail, accountCredits) } to Db.get(x).bills().size }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+    val on = state?.first?.first
+    LaunchedEffect(on) { if (on == true) problem = Account.sync(ctx) }
+    if (deleting) { DeleteAccountPage { deleting = false }; return }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
+        Title("Konto")
+        val (who, count) = state ?: return@Column
+        val (_, mail, credits) = who
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.hero).padding(20.dp), Arrangement.spacedBy(6.dp)) {
+            val soft = Color(0xFFA9C4BD)
+            if (on == true) {
+                Text("Angemeldet als", color = soft, fontSize = 14.sp)
+                Text(mail.orEmpty(), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(creditText(credits), color = soft, fontSize = 14.sp)
+            } else {
+                Text("Dein Zählerheld-Konto", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text("Lass deine Nebenkostenabrechnung auslesen, die erste ist gratis. Mit dem Konto siehst du deine Abrechnungen auch auf der Webseite.", color = soft)
+            }
+        }
+        if (on != true) { AccountForm(); problem?.let { Text(it, color = c.error, fontSize = 14.sp) }; Spacer(Modifier.height(12.dp)); return@Column }
+        problem?.let { Text(it, color = c.error, fontSize = 14.sp) }
+        CardBox {
+            Text("Deine Abrechnungen", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(when (count) { 0 -> "Noch keine Abrechnung gespeichert."; 1 -> "1 Abrechnung ist mit dem Konto abgeglichen."; else -> "$count Abrechnungen sind mit dem Konto abgeglichen." }.let { if (problem == null || count == 0) it else "Der Abgleich hat gerade nicht geklappt." }, color = c.ink2, fontSize = 14.sp)
+            Button(onBills, Modifier.fillMaxWidth().height(48.dp)) { Text(if (count == 0) "Abrechnung hinzufügen" else "Abrechnungen ansehen") }
+            if (credits < 1) BuyButton()
+            OutlinedButton({ link.openUri(Account.PAGE) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Konto auf der Webseite öffnen") }
+        }
+        CardBox {
+            Text("Zählerstände und Verbrauch bleiben auf dem Handy. Im Konto liegen nur die Werte deiner Nebenkostenabrechnungen.", color = c.ink2, fontSize = 14.sp)
+            Row { TextButton({ scope.launch { Account.logout(ctx) } }) { Text("Abmelden") }; TextButton({ deleting = true }) { Text("Konto löschen", color = c.error) } }
+        }
+        Spacer(Modifier.height(12.dp))
     }
 }
 
 @Composable
-fun LoginPage(onClose: () -> Unit) {
+private fun AccountForm() {
     val ctx = LocalContext.current; val c = LocalPalette.current; val scope = rememberCoroutineScope(); val link = LocalUriHandler.current
-    var mail by remember { mutableStateOf("") }
+    var new by rememberSaveable { mutableStateOf(true) }
+    var mail by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var agreed by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    FormPage("Zählerheld-Konto", onClose, form = {
-        Text("Nach dem Anmelden werden deine Nebenkostenabrechnungen mit dem Konto abgeglichen. Zählerstände und Verbrauch bleiben auf dem Handy.", color = c.ink2, fontSize = 14.sp)
+    CardBox {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf(true to "Neues Konto", false to "Anmelden").forEachIndexed { i, (v, t) -> SegmentedButton(new == v, { new = v; error = null }, SegmentedButtonDefaults.itemShape(i, 2), icon = {}) { Text(t) } }
+        }
         OutlinedTextField(mail, { mail = it }, Modifier.fillMaxWidth(), label = { Text("E-Mail") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-        OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Passwort") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+        OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Passwort") }, supportingText = if (new) { { Text("Mindestens 10 Zeichen") } } else null, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+        if (new) Row(Modifier.fillMaxWidth().toggleable(agreed, role = Role.Checkbox, onValueChange = { agreed = it }).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(agreed, null); Text("Ich habe die Datenschutzerklärung gelesen.", Modifier.padding(start = 12.dp), fontSize = 14.sp)
+        }
         error?.let { Text(it, color = c.error, fontSize = 14.sp) }
-    }) {
         Button({
             busy = true; error = null
             scope.launch {
-                try { Account.login(ctx, mail.trim(), password); onClose() } catch (e: ProviderException) { error = e.message } catch (e: Account.Refused) { error = e.message }
-                busy = false
+                try { if (new) Account.register(ctx, mail.trim(), password) else Account.login(ctx, mail.trim(), password) } catch (e: ProviderException) { error = e.message } catch (e: Account.Refused) { error = e.message }
+                busy = false; Db.changed()
             }
-        }, Modifier.fillMaxWidth().height(48.dp), enabled = !busy && mail.isNotBlank() && password.isNotEmpty()) { Text(if (busy) "Einen Moment …" else "Anmelden") }
-        OutlinedButton({ link.openUri(Account.PAGE + "#zhk-neu") }, Modifier.fillMaxWidth().height(48.dp)) { Text("Neues Konto anlegen") }
+        }, Modifier.fillMaxWidth().height(48.dp), enabled = !busy && mail.isNotBlank() && if (new) password.length >= 10 && agreed else password.isNotEmpty()) { Text(if (busy) "Einen Moment …" else if (new) "Konto anlegen" else "Jetzt anmelden") }
+        Row {
+            TextButton({ link.openUri(Account.PRIVACY) }) { Text("Datenschutz") }
+            if (!new) TextButton({ link.openUri(Account.PAGE + "#zhk-login") }) { Text("Passwort vergessen?") }
+        }
     }
 }
 

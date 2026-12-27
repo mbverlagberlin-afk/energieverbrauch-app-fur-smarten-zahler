@@ -107,7 +107,7 @@ try:
 
     # Tarif auswählen: Die Kosten müssen danach auf der Übersicht stehen.
     hoch(); hoch(); tap('Zurück'); time.sleep(1)  # Die App merkt sich sonst die Strom-Seite
-    tap('Einstellungen'); time.sleep(1); runter()
+    tap('Mehr'); time.sleep(1); runter()
     tap('Wasser'); wait('Wasser: Tarif'); tap('Kaltwasser mit Abwasser, Wohnung im Mehrfamilienhaus'); time.sleep(1); shot('5_tarif'); tap('Tarif speichern'); wait('Deine Tarife')
     tap('Übersicht'); hoch(); runter(); runter()
     if not any('€' in x for x in wait('Wasser')): fail('Kosten nach der Tarifwahl fehlen')
@@ -168,9 +168,9 @@ try:
             if any(x.strip() == text for x in texts()): return
             runter()
         fail(f'„{text}“ ist nicht zu finden')
-    bis('Anmelden oder Konto anlegen'); tap('Anmelden oder Konto anlegen'); wait('Zählerheld-Konto')
-    eingeben('E-Mail', 'a@example.com'); zu(); eingeben('Passwort', 'geheim'); zu(); tap('Anmelden')
-    time.sleep(3); bis('PDF oder Fotos wählen'); shot('11_konto'); tap('PDF oder Fotos wählen'); time.sleep(5); shot('12_datei')
+    bis('Zum Konto'); tap('Zum Konto'); wait('Dein Zählerheld-Konto'); tap('Anmelden'); wait('Jetzt anmelden')
+    eingeben('E-Mail', 'a@example.com'); zu(); eingeben('Passwort', 'geheim'); zu(); tap('Jetzt anmelden')
+    wait('Angemeldet als'); shot('11_angemeldet'); tap('Nebenkosten'); bis('PDF oder Fotos wählen'); shot('11_konto'); tap('PDF oder Fotos wählen'); time.sleep(5); shot('12_datei')
     def pdf(): return [b for x, b, _ in nodes() if x.startswith('abrechnung')]
     if not pdf():
         tap('Show roots'); print('Orte:', texts())

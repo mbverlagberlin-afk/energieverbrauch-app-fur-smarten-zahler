@@ -2,13 +2,13 @@
 /**
  * Plugin Name: Zählerheld Konto
  * Description: Kundenkonto für die App Zählerheld auf eigener Seite (/zaehlerheld/): Nebenkostenabrechnungen eintragen oder aus dem PDF auslesen, Jahre vergleichen, mit der App abgleichen. Shortcode [zaehlerheld]. Nutzt WooCommerce für Konten und Bezahlung.
- * Version: 1.4.0
+ * Version: 1.5.0
  * Author: OneBerlin Media
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
 
-const ZHK_VERSION = '1.4.0';
+const ZHK_VERSION = '1.5.0';
 require __DIR__ . '/auslesen.php';
 
 /** Posten wie in der App (Bills.kt). Die Schlüssel stehen in gespeicherten Daten und dürfen sich nicht ändern. */
@@ -233,6 +233,11 @@ add_action('rest_api_init', function () {
         if (is_wp_error($u)) return $u;
         if (zhk_staff($u)) return new WP_Error('zhk', 'Mit einem Verwalter-Konto geht das nicht. Bitte lege ein eigenes Kundenkonto an.', array('status' => 403));
         return array('token' => zhk_new_token($u->ID), 'email' => $u->user_email);
+    }, true);
+    $route('/register', 'POST', function ($r) {
+        $id = zhk_register(sanitize_email((string) $r['email']), (string) $r['password'], $r['privacy'] === true);
+        if (is_wp_error($id)) return new WP_Error('zhk', wp_strip_all_tags($id->get_error_message()), array('status' => 400));
+        return array('token' => zhk_new_token($id), 'email' => get_userdata($id)->user_email);
     }, true);
     $route('/logout', 'POST', function ($r) {
         $p = explode('.', (string) $r->get_header('X-Zaehlerheld-Token'), 2); $h = hash('sha256', $p[1] ?? '');

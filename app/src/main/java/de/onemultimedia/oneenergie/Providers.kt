@@ -155,15 +155,18 @@ class Inexogy(user: String, password: String, private val base: HttpUrl = "https
     private fun recentWatt(meterId: String): Mean? {
         val now = System.currentTimeMillis()
         means["$base$meterId"]?.takeIf { now - it.first < 60_000 }?.let { return it.second }
+        if (now < (quiet["$base$meterId"] ?: 0)) throw ProviderException("Inexogy macht eine Pause.")
         val mean = try {
             val a = JSONArray(get("readings", "meterId" to meterId, "from" to "${now - 7 * 3_600_000}", "to" to "$now", "fields" to "energy", "resolution" to "three_minutes"))
             meanWatt(a.objects().mapNotNull { r -> r.getJSONObject("values").number("energy")?.let { r.getLong("time") / 1000 to it / 1e10 } }, now / 1000)
         } catch (e: JSONException) { null }
+        // Nach einer Störung nicht alle 15 Sekunden nachfragen, sonst bremst Inexogy erst recht.
+        catch (e: ProviderException) { quiet["$base$meterId"] = now + 120_000; throw e }
         means["$base$meterId"] = now to mean
         return mean
     }
 
-    private companion object { val means = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Mean?>>() }
+    private companion object { val means = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Mean?>>(); val quiet = java.util.concurrent.ConcurrentHashMap<String, Long>() }
 
     /** Gaszähler melden zusätzlich umgerechnete Energie, auf dem Zähler steht aber das Volumen. */
     private fun live(meterId: String, ts: Long, v: JSONObject): Live {

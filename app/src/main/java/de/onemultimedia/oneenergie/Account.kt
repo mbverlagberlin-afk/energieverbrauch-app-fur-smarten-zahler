@@ -24,6 +24,7 @@ class Found(val from: LocalDate?, val to: LocalDate?, val items: Map<Post, Item>
 /** Zählerheld-Konto auf oneberlinmedia.de (Plugin in webseite/zaehlerheld-konto). Ohne Anmeldung verlässt keine Abrechnung das Handy. */
 object Account {
     const val PAGE = "https://oneberlinmedia.de/zaehlerheld/"
+    const val PRIVACY = "https://oneberlinmedia.de/app-store/zaehlerheld-datenschutz-2/"
     internal var api = BuildConfig.ACCOUNT_API
     /** Im Test gibt es keinen Android-Keystore. */
     internal var seal: (String) -> String = Vault::seal
@@ -53,6 +54,12 @@ object Account {
 
     suspend fun login(ctx: Context, mail: String, password: String) = withContext(Dispatchers.IO) {
         val j = request(ctx, "login", "POST", JSONObject().put("email", mail).put("password", password), token = false)
+        Settings(ctx).setAccount(seal(j.getString("token")), j.getString("email"))
+    }
+
+    /** Legt ein Konto an und meldet gleich an. */
+    suspend fun register(ctx: Context, mail: String, password: String) = withContext(Dispatchers.IO) {
+        val j = request(ctx, "register", "POST", JSONObject().put("email", mail).put("password", password).put("privacy", true), token = false)
         Settings(ctx).setAccount(seal(j.getString("token")), j.getString("email"))
     }
 
