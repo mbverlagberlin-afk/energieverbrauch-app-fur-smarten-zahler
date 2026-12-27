@@ -54,6 +54,23 @@ def tap(text, last=False, secs=20):
         time.sleep(1)
     fail(f'„{text}“ ist nicht zum Antippen da')
 
+def zu():
+    if b'mInputShown=true' in adb('shell', 'dumpsys', 'input_method'): sh('input keyevent 4'); time.sleep(1)
+
+# Erst tippen, wenn das Feld den Cursor hat, sonst gehen Tasten verloren. Danach nachsehen, ob der Text angekommen ist.
+def eingeben(feld, text, vorher=''):
+    for i in range(4):
+        tap(feld); end = time.time() + 8
+        while time.time() < end and not any(a.get('focused') == 'true' and 'EditText' in a.get('class', '') for _, _, a in nodes()): time.sleep(.5)
+        f = [a for _, _, a in nodes() if a.get('focused') == 'true' and 'EditText' in a.get('class', '')]
+        if not f: print('Feld noch nicht bereit:', feld, flush=True); continue
+        if vorher: sh('input keyevent 123; input keyevent ' + ' '.join(['67'] * len(vorher))); time.sleep(3)
+        sh('input text ' + text); time.sleep(1)
+        a = next((a for _, _, a in nodes() if a.get('focused') == 'true' and 'EditText' in a.get('class', '')), {})
+        if a.get('text') == text or a.get('password') == 'true': return
+        fail(f'In „{feld}“ steht „{a.get("text")}“ statt der Eingabe')
+    fail(f'„{feld}“ nimmt keine Eingabe an')
+
 # Über der Übersicht steht die Karte „Jetzt“, der Rest liegt darunter.
 def runter(): sh('input swipe 540 1700 540 700 600'); time.sleep(1.5)
 def zeile(text):
@@ -74,8 +91,8 @@ try:
     sh(f'am start -n {P}/.MainActivity'); wait('Womit'); shot('1_start')
 
     tap('Stromzähler verbinden'); wait('Smarte Zähler'); tap('Home Assistant'); wait('Adresse')
-    tap('http://homeassistant.local:8123'); sh('input keyevent 123; input keyevent ' + ' '.join(['67'] * 40)); time.sleep(3); sh('input text http://127.0.0.1:8123')
-    sh('input keyevent 61'); sh('input text test'); shot('2_anmelden'); sh('input keyevent 111'); time.sleep(1)
+    eingeben('http://homeassistant.local:8123', 'http://127.0.0.1:8123', vorher='http://homeassistant.local:8123'); zu()
+    eingeben('Zugangstoken', 'test'); shot('2_anmelden'); zu()
     tap('Verbinden'); wait('Netzbezug'); tap('Strom'); tap('Wasser'); shot('3_zaehler'); tap('Übernehmen')
     wait('Zuletzt abgeholt'); tap('Übersicht'); wait('Börsenpreis jetzt'); wait('Verbrauch jetzt')
     stand = lambda: next((x for x in texts() if re.fullmatch(r'[\d.]+,\d{3} kWh', x)), None)
@@ -151,10 +168,8 @@ try:
             if any(x.strip() == text for x in texts()): return
             runter()
         fail(f'„{text}“ ist nicht zu finden')
-    def zu():
-        if b'mInputShown=true' in adb('shell', 'dumpsys', 'input_method'): sh('input keyevent 4'); time.sleep(1)
     bis('Anmelden oder Konto anlegen'); tap('Anmelden oder Konto anlegen'); wait('Zählerheld-Konto')
-    tap('E-Mail'); sh('input text a@example.com'); zu(); tap('Passwort'); sh('input text geheim'); zu(); tap('Anmelden')
+    eingeben('E-Mail', 'a@example.com'); zu(); eingeben('Passwort', 'geheim'); zu(); tap('Anmelden')
     time.sleep(3); bis('PDF oder Fotos wählen'); shot('11_konto'); tap('PDF oder Fotos wählen'); time.sleep(5); shot('12_datei')
     def pdf(): return [b for x, b, _ in nodes() if x.startswith('abrechnung')]
     if not pdf():
