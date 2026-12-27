@@ -15,7 +15,8 @@ add_action('rest_api_init', function () {
         'args' => array('license_key' => array('type' => 'string', 'default' => '', 'maxLength' => 64), 'form' => array('type' => 'string', 'default' => 'breit', 'enum' => array('breit', 'handy', 'html'))),
         'callback' => function ($r) {
             // Nur das Banner geht zurück. Ob es einen Schlüssel gibt, verrät die Antwort nicht.
-            $plus = hdp_active(hdp_license_user((string) $r['license_key']));
+            // Klangblick meldet sich mit dem Zugang aus oneberlin-app-api.
+            $plus = hdp_active(hdp_license_user((string) $r['license_key'])) || (function_exists('obapi_auth') && hdp_active(obapi_auth($r)));
             $res = rest_ensure_response(array('banner' => $plus || !function_exists('zhk_offer') ? null : zhk_offer($r['form'])));
             $res->header('Cache-Control', 'no-store'); return $res;
         }));
