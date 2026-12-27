@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const Z = window.ZHK, root = document.getElementById('zhk-app'); if (!Z || !root) return;
-  let state = { bills: [], credits: 0, buy: null }, chosen = null;
+  let state = { bills: [], credits: 0, offer: null }, chosen = null;
 
   // Text landet immer als Text auf der Seite, nie als HTML.
   const el = (tag, attrs = {}, ...kids) => {
@@ -57,7 +57,7 @@
       out.push(el('section', { class: 'zhk-card' }, el('h3', {}, 'Posten'), Object.entries(b.items).sort((x, y) => y[1].cost - x[1].cost).map(([k, i]) => row(Z.posts[k][0], i.usage !== null ? `${num(i.usage)} ${Z.posts[k][1]}` : null, euro(i.cost))),
         el('button', { class: 'zhk-btn zhk-ghost', onclick: () => form(b) }, 'Bearbeiten')));
     }
-    out.push(actions());
+    out.push(actions(), offer());
     out.push(el('p', { class: 'zhk-small' }, 'Der Vergleich hilft beim Einordnen und ersetzt keine Rechtsberatung. ', el('br'), bills.length > 0 && el('button', { class: 'zhk-text', onclick: wipe }, 'Alle Abrechnungen löschen'), ' ', el('button', { class: 'zhk-text', onclick: leave }, 'Konto löschen')));
     root.replaceChildren(...out);
   }
@@ -81,8 +81,13 @@
   function actions() {
     const file = el('input', { type: 'file', accept: 'application/pdf,.pdf', id: 'zhk-file', class: 'zhk-file', onchange: e => e.target.files[0] && read(e.target.files[0]) });
     return el('section', { class: 'zhk-card' }, el('h3', {}, 'Neue Abrechnung'), el('div', { class: 'zhk-buttons' }, el('button', { class: 'zhk-btn', onclick: () => form(null) }, 'Von Hand eintragen'),
-      state.credits > 0 ? [file, el('label', { for: 'zhk-file', class: 'zhk-btn zhk-ghost' }, 'PDF auslesen')] : state.buy ? el('a', { class: 'zhk-btn zhk-ghost', href: state.buy.url }, `Weitere auslesen für ${state.buy.price}`) : null),
-      el('p', { class: 'zhk-small' }, state.credits > 0 ? `Noch ${state.credits} ${state.credits === 1 ? 'Auslesung' : 'Auslesungen'} frei. Die Datei bleibt auf deinem Gerät, nur der Text wird kurz ausgewertet und nicht gespeichert.` : 'Deine Auslesungen sind aufgebraucht. Von Hand eintragen bleibt kostenlos.'));
+      state.credits > 0 && [file, el('label', { for: 'zhk-file', class: 'zhk-btn zhk-ghost' }, 'PDF auslesen')]),
+      el('p', { class: 'zhk-small' }, state.credits > 0 ? 'Auslesen ist kostenlos. Die Datei bleibt auf deinem Gerät, nur der Text wird kurz ausgewertet und nicht gespeichert.' : 'Mehr Auslesungen sind in diesen zwölf Monaten nicht möglich. Von Hand eintragen geht weiter.'));
+  }
+  // Eigenwerbung bezahlt das kostenlose Auslesen.
+  function offer() {
+    const o = state.offer; if (!o) return null;
+    return el('aside', { class: 'zhk-card zhk-offer', 'aria-label': 'Eigenwerbung' }, o.image && el('img', { src: o.image, alt: '', loading: 'lazy' }), el('div', {}, el('small', {}, 'Eigenwerbung'), el('strong', {}, o.title), el('p', {}, o.text), el('a', { href: o.url, target: '_blank', rel: 'noopener' }, o.button)));
   }
 
   async function text(file) {
@@ -101,7 +106,7 @@
     if (file.size > 20e6) return home('Die Datei ist größer als 20 MB.');
     root.replaceChildren(el('p', { role: 'status' }, 'Abrechnung wird gelesen …'));
     let t; try { t = await text(file); } catch (e) { return home(e && e.name === 'PasswordException' ? 'Das PDF ist mit einem Passwort geschützt.' : 'Das PDF konnte nicht geöffnet werden.'); }
-    if (t.replace(/\s/g, '').length < 100) return home('In diesem PDF steckt nur ein Bild, kein Text. Das hat nichts gekostet. Bitte trage die Werte von Hand ein.');
+    if (t.replace(/\s/g, '').length < 100) return home('In diesem PDF steckt nur ein Bild, kein Text. Bitte trage die Werte von Hand ein.');
     try { const r = await api('/read', 'POST', { text: t }); state.credits = r.credits; form(null, r.bill); } catch (e) { home(e.message); }
   }
 

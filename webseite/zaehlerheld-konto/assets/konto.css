@@ -18,3 +18,4 @@
 .zhk-dates{display:grid;grid-template-columns:1fr 1fr;gap:12px}.zhk-line{display:grid;grid-template-columns:minmax(120px,1.4fr) 1fr 1fr;gap:12px;align-items:center}.zhk-line label{display:flex;align-items:center;gap:8px}.zhk .zhk-line input{margin:0;text-align:right;min-width:0}
 @media(max-width:560px){.zhk-line{grid-template-columns:1fr 1fr}.zhk-line>span:first-child{grid-column:1/-1;margin-bottom:-8px;font-size:15px}.zhk-line>span:empty{display:none}}
 .zhk .zhk-applink{display:flex;gap:12px;align-items:center;margin-top:24px}.zhk-applink img{border-radius:12px}
+.zhk .zhk-offer{display:flex;gap:18px;align-items:center}.zhk-offer img{width:84px;height:auto;max-height:120px;object-fit:contain;border-radius:8px;flex:none}.zhk-offer small,.zhk-offer strong{display:block}.zhk .zhk-offer p{margin:4px 0 8px}

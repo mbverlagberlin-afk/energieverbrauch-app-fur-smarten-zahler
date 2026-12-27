@@ -2,13 +2,13 @@
 /**
  * Plugin Name: Zählerheld Konto
  * Description: Kundenkonto für die App Zählerheld auf eigener Seite (/zaehlerheld/): Nebenkostenabrechnungen eintragen oder aus dem PDF auslesen, Jahre vergleichen, mit der App abgleichen. Shortcode [zaehlerheld]. Nutzt WooCommerce für Konten und Bezahlung.
- * Version: 1.5.0
+ * Version: 1.6.0
  * Author: OneBerlin Media
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
 
-const ZHK_VERSION = '1.5.0';
+const ZHK_VERSION = '1.6.0';
 require __DIR__ . '/auslesen.php';
 
 /** Posten wie in der App (Bills.kt). Die Schlüssel stehen in gespeicherten Daten und dürfen sich nicht ändern. */
@@ -51,12 +51,12 @@ register_activation_hook(__FILE__, function () {
     }
 });
 
-// Einmal je Version: Preis setzen, falls noch keiner feststeht. Ein von Hand geänderter Preis bleibt.
+// Einmal je Version: Das Auslesen kostet nichts mehr, deshalb verschwindet das Produkt aus dem Verkauf.
 add_action('init', function () {
     if (get_option('zhk_version') === ZHK_VERSION || !function_exists('wc_get_product')) return;
     $p = wc_get_product((int) get_option('zhk_product'));
     if (!$p) return;
-    if ((float) $p->get_regular_price() <= 0) { $p->set_regular_price('2.99'); $p->set_status('publish'); $p->save(); }
+    if ($p->get_status() === 'publish') { $p->set_status('draft'); $p->save(); }
     update_option('zhk_version', ZHK_VERSION);
 }, 20);
 
@@ -187,20 +187,21 @@ function zhk_store($user_id, $b) {
     if ($old) $wpdb->update(zhk_table(), $row, array('id' => $old->id)); else $wpdb->insert(zhk_table(), $row);
 }
 
-// ---------- Guthaben ----------
-function zhk_credits($user_id) { return (int) get_user_meta($user_id, 'zhk_credits', true) + (get_user_meta($user_id, 'zhk_free_used', true) ? 0 : 1); }
+// ---------- Auslesungen ----------
+// Kostenlos für alle, bezahlt durch Eigenwerbung. Die Grenze schützt nur vor Missbrauch. Früher gekauftes Guthaben gilt weiter.
+const ZHK_FREE = 20;
+function zhk_reads($user_id) { return array_values(array_filter((array) get_user_meta($user_id, 'zhk_reads', true), function ($t) { return is_int($t) && $t > time() - YEAR_IN_SECONDS; })); }
+function zhk_credits($user_id) { return (int) get_user_meta($user_id, 'zhk_credits', true) + max(0, ZHK_FREE - count(zhk_reads($user_id))); }
 function zhk_spend($user_id) {
-    global $wpdb;
-    if (add_user_meta($user_id, 'zhk_free_used', time(), true)) return true;
+    global $wpdb; $r = zhk_reads($user_id);
+    if (count($r) < ZHK_FREE) { $r[] = time(); return (bool) update_user_meta($user_id, 'zhk_reads', $r); }
     // In einem Schritt, damit zwei gleichzeitige Aufrufe nicht dasselbe Guthaben nutzen
     $ok = $wpdb->query($wpdb->prepare("UPDATE {$wpdb->usermeta} SET meta_value=meta_value-1 WHERE user_id=%d AND meta_key='zhk_credits' AND meta_value+0>0", $user_id));
     wp_cache_delete($user_id, 'user_meta');
     return (bool) $ok;
 }
-function zhk_buy_url() {
-    $p = function_exists('wc_get_product') ? wc_get_product((int) get_option('zhk_product')) : null;
-    return $p && $p->get_status() === 'publish' && $p->get_price() > 0 ? array('url' => add_query_arg('add-to-cart', $p->get_id(), wc_get_checkout_url()), 'price' => html_entity_decode(wp_strip_all_tags(wc_price(wc_get_price_to_display($p))))) : null;
-}
+require __DIR__ . '/werbung.php';
+
 function zhk_paid($order_id) {
     $o = wc_get_order($order_id); if (!$o || !$o->get_customer_id() || $o->get_meta('_zhk_done')) return;
     $n = 0; foreach ($o->get_items() as $i) if ((int) $i->get_product_id() === (int) get_option('zhk_product')) $n += $i->get_quantity();
@@ -222,7 +223,7 @@ function zhk_permission(WP_REST_Request $r) {
     if ($token) { $id = zhk_token_user($token); wp_set_current_user($id); }
     return is_user_logged_in() ? true : new WP_Error('zhk_login', 'Bitte neu anmelden.', array('status' => 401));
 }
-function zhk_state() { $id = get_current_user_id(); return array('bills' => zhk_bills($id), 'credits' => zhk_credits($id), 'buy' => zhk_buy_url(), 'email' => wp_get_current_user()->user_email); }
+function zhk_state() { $id = get_current_user_id(); return array('bills' => zhk_bills($id), 'credits' => zhk_credits($id), 'offer' => zhk_offer(), 'email' => wp_get_current_user()->user_email); }
 
 add_action('rest_api_init', function () {
     $route = function ($path, $method, $call, $open = false) {
@@ -273,12 +274,12 @@ add_action('rest_api_init', function () {
         if (!is_string($text) || strlen($text) > 300000) return new WP_Error('zhk', 'Das Dokument ist zu groß.', array('status' => 400));
         // Dasselbe Dokument kostet eine Woche lang nicht noch einmal, falls beim ersten Mal die Verbindung abriss. Gemerkt wird nur eine Prüfsumme.
         $seen = 'zhk_' . md5('text' . $id . $text . wp_salt()); $free = (bool) get_transient($seen);
-        if (!$free && zhk_credits($id) < 1) return new WP_Error('zhk_credit', 'Dein Guthaben ist aufgebraucht.', array('status' => 402));
+        if (!$free && zhk_credits($id) < 1) return new WP_Error('zhk_credit', 'Du hast in den letzten zwölf Monaten schon ' . ZHK_FREE . ' Abrechnungen auslesen lassen. Von Hand eintragen geht weiter.', array('status' => 402));
         if (zhk_limited('read' . $id, 30, HOUR_IN_SECONDS)) return new WP_Error('zhk', 'Zu viele Versuche. Bitte warte eine Stunde.', array('status' => 429));
         $b = zhk_read($text);
-        // Zu wenig erkannt kostet nichts.
-        if (count($b['items']) < 3) return new WP_Error('zhk_unreadable', 'In diesem Dokument waren zu wenige Posten zu erkennen. Das hat kein Guthaben gekostet. Bitte trage die Werte von Hand ein.', array('status' => 422));
-        if (!$free && !zhk_spend($id)) return new WP_Error('zhk_credit', 'Dein Guthaben ist aufgebraucht.', array('status' => 402));
+        // Zu wenig erkannt zählt nicht mit.
+        if (count($b['items']) < 3) return new WP_Error('zhk_unreadable', 'In diesem Dokument waren zu wenige Posten zu erkennen. Bitte trage die Werte von Hand ein.', array('status' => 422));
+        if (!$free && !zhk_spend($id)) return new WP_Error('zhk_credit', 'Du hast in den letzten zwölf Monaten schon ' . ZHK_FREE . ' Abrechnungen auslesen lassen. Von Hand eintragen geht weiter.', array('status' => 402));
         set_transient($seen, 1, WEEK_IN_SECONDS);
         return array('bill' => $b, 'credits' => zhk_credits($id));
     });
