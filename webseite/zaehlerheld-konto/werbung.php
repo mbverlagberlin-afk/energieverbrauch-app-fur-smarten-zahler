@@ -50,7 +50,7 @@ function zhk_offer($form = 'handy') {
 // ---------- Aus gestalteten Bannern ein Bild machen ----------
 const ZHK_WIDTHS = array('handy' => array(480, 2), 'breit' => array(800, 1.5));
 
-function zhk_picture_hash($a) { return substr(md5('1' . $a['code']), 0, 12); }
+function zhk_picture_hash($a) { return substr(md5('2' . $a['code']), 0, 12); }
 /** Fertige Bilder. Fehlen sie oder wurde das Banner geändert, entstehen sie im Hintergrund neu. */
 function zhk_picture($a) {
     $p = get_post_meta($a['id'], '_zhk_bild', true); $p = is_array($p) ? $p : array();
@@ -85,13 +85,17 @@ add_action('zhk_bild', function ($id, $try = 0) {
 /** Weißen Rand abschneiden. Ein leeres oder zu kleines Foto zählt nicht. */
 function zhk_trim($bytes, $px) {
     $i = @imagecreatefromstring($bytes); if (!$i || imagesx($i) < $px * .9) return '';
-    $w = imagesx($i); $h = imagesy($i); $x0 = $w; $x1 = $y1 = -1; $y0 = $h;
-    for ($y = 0; $y < $h; $y += 2) for ($x = 0; $x < $w; $x += 2) {
-        $c = imagecolorat($i, $x, $y); if (min(($c >> 16) & 255, ($c >> 8) & 255, $c & 255) > 244) continue;
-        $x0 = min($x0, $x); $x1 = max($x1, $x); $y0 = min($y0, $y); $y1 = max($y1, $y);
+    // Zeilen und Spalten mit nur einzelnen dunklen Punkten sind Bildstörungen am Rand, kein Banner.
+    $w = imagesx($i); $h = imagesy($i); $rows = $cols = array();
+    for ($y = 0; $y < $h; $y++) for ($x = 0; $x < $w; $x += 2) {
+        $c = imagecolorat($i, $x, $y); if (min(($c >> 16) & 255, ($c >> 8) & 255, $c & 255) > 235) continue;
+        $rows[$y] = ($rows[$y] ?? 0) + 1; $cols[$x] = ($cols[$x] ?? 0) + 1;
     }
+    $rows = array_keys(array_filter($rows, function ($n) use ($w) { return $n >= $w * .01; })); $cols = array_keys(array_filter($cols, function ($n) { return $n >= 4; }));
+    if (!$rows || !$cols) return '';
+    sort($cols); $x0 = $cols[0]; $x1 = end($cols); $y0 = $rows[0]; $y1 = end($rows);
     if ($x1 - $x0 < $px * .3 || $y1 - $y0 < 40) return '';
-    $k = imagecrop($i, array('x' => $x0, 'y' => $y0, 'width' => min($w - $x0, $x1 - $x0 + 2), 'height' => min($h - $y0, $y1 - $y0 + 2)));
+    $k = imagecrop($i, array('x' => $x0, 'y' => $y0, 'width' => min($w - $x0, $x1 - $x0 + 2), 'height' => $y1 - $y0 + 1));
     ob_start(); imagejpeg($k, null, 90); return ob_get_clean();
 }
 
