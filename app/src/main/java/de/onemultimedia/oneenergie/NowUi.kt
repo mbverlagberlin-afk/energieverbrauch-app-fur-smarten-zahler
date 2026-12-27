@@ -64,6 +64,7 @@ fun NowCard(n: Now, onSettings: () -> Unit) {
                     Text(w, Modifier.alignByBaseline().weight(1f), color = heroInk, fontSize = if (n.watt == null) 24.sp else 44.sp, fontWeight = FontWeight.Bold)
                     n.perHour?.let { Text("${cent(it)} pro Stunde", Modifier.alignByBaseline(), color = heroInk2, fontSize = 14.sp) }
                 }
+                n.wattSpan?.let { Text(it, color = heroInk2, fontSize = 13.sp) }
                 if (n.watt == null) Text("Dein Zähler meldet seine Leistung nicht und zählt zu grob, um sie auszurechnen.", color = heroInk2, fontSize = 13.sp)
             }
         }

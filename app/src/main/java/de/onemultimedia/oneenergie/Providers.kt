@@ -26,21 +26,25 @@ class ProviderException(message: String) : Exception(message)
 data class RemoteMeter(val id: String, val name: String, val kind: Kind?, val unit: String)
 
 /** Was der Zähler gerade meldet: Leistung in Watt und Zählerstand in der Einheit des Zählers. Was der Anbieter nicht liefert, ist null.
- * [approx]: aus dem Zählerstand gerechnet. [silent]: Der Zähler sollte seine Leistung melden, tut es aber nicht. */
-class Live(val ts: Long, val watt: Double?, val counter: Double?, val approx: Boolean = false, val silent: Boolean = false)
+ * [mean]: Die Leistung ist aus dem Zählerstand gerechnet, mit Zeitraum. [silent]: Der Zähler sollte seine Leistung melden, tut es aber nicht. */
+class Live(val ts: Long, val watt: Double?, val counter: Double?, val mean: Mean? = null, val silent: Boolean = false)
+
+/** Mittlere Leistung in Watt zwischen zwei Zeitpunkten (Epochensekunden). */
+data class Mean(val watt: Double, val from: Long, val to: Long)
 
 /**
- * Mittlere Leistung in Watt aus Zählerständen in kWh, möglichst über die letzten zehn Minuten.
+ * Mittlere Leistung aus Zählerständen in kWh, möglichst über die letzten zehn Minuten.
  * Springt der Zähler nur in groben Schritten, zählt die Zeit zwischen zwei Sprüngen. Über drei Stunden wäre es kein „jetzt“ mehr.
+ * Der Wert bleibt stehen, bis neue Stände etwas anderes zeigen. Verstrichene Zeit ohne neue Stände senkt ihn nicht.
  */
-internal fun meanWatt(points: List<Pair<Long, Double>>, now: Long): Double? {
+internal fun meanWatt(points: List<Pair<Long, Double>>, now: Long): Mean? {
     val p = points.sortedBy { it.first }
     val steps = p.indices.filter { it > 0 && p[it].second > p[it - 1].second }.map { p[it] }
     val last = steps.lastOrNull() ?: return null
     val start = steps.lastOrNull { it.first <= last.first - 600 } ?: return null
-    // Steht der Zähler seitdem länger still, ist es entsprechend weniger.
-    val secs = maxOf(last.first - start.first, now - last.first)
-    return if (secs > 10_800) null else (last.second - start.second) * 3_600_000 / secs
+    // Erst wenn gemeldete Stände belegen, dass der Zähler viel länger stillsteht als zuvor, ist es wirklich weniger.
+    val end = p.last().first.takeIf { it - last.first > 2 * (last.first - start.first) } ?: last.first
+    return if (end - start.first > 10_800 || now - last.first > 10_800) null else Mean((last.second - start.second) * 3_600_000 / (end - start.first), start.first, end)
 }
 
 /** Ergebnis eines Abrufs. Verbrauch in der Einheit des Zählers, noch ohne Faktor. */
@@ -148,18 +152,18 @@ class Inexogy(user: String, password: String, private val base: HttpUrl = "https
     }
 
     /** Fragt höchstens einmal in der Minute, die Übersicht erneuert sich viel öfter. */
-    private fun recentWatt(meterId: String): Double? {
+    private fun recentWatt(meterId: String): Mean? {
         val now = System.currentTimeMillis()
         means["$base$meterId"]?.takeIf { now - it.first < 60_000 }?.let { return it.second }
-        val watt = try {
+        val mean = try {
             val a = JSONArray(get("readings", "meterId" to meterId, "from" to "${now - 7 * 3_600_000}", "to" to "$now", "fields" to "energy", "resolution" to "three_minutes"))
             meanWatt(a.objects().mapNotNull { r -> r.getJSONObject("values").number("energy")?.let { r.getLong("time") / 1000 to it / 1e10 } }, now / 1000)
-        } catch (e: ProviderException) { null } catch (e: JSONException) { null }
-        means["$base$meterId"] = now to watt
-        return watt
+        } catch (e: JSONException) { null }
+        means["$base$meterId"] = now to mean
+        return mean
     }
 
-    private companion object { val means = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Double?>>() }
+    private companion object { val means = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Mean?>>() }
 
     /** Gaszähler melden zusätzlich umgerechnete Energie, auf dem Zähler steht aber das Volumen. */
     private fun live(meterId: String, ts: Long, v: JSONObject): Live {
@@ -167,8 +171,10 @@ class Inexogy(user: String, password: String, private val base: HttpUrl = "https
         val watt = v.number("power")?.let { it / 1000 }
         // Manche Zähler melden keine Leistung oder dauerhaft 0, obwohl der Zählerstand steigt.
         if (volume == null && (watt == null || kotlin.math.abs(watt) < 1)) {
-            val mean = recentWatt(meterId)
-            return Live(ts, mean, v.number("energy")?.let { it / 1e10 }, approx = mean != null, silent = mean == null)
+            val counter = v.number("energy")?.let { it / 1e10 }
+            // Eine Störung beim Abruf sagt nichts über den Verbrauch, der letzte Wert bleibt dann stehen.
+            val mean = try { recentWatt(meterId) } catch (e: ProviderException) { return Live(ts, null, counter) }
+            return Live(ts, mean?.watt, counter, mean, silent = mean == null)
         }
         return if (volume != null) Live(ts, null, volume / 1e3) else Live(ts, watt, v.number("energy")?.let { it / 1e10 })
     }

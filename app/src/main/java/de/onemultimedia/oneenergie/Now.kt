@@ -24,7 +24,7 @@ class PriceHour(val hour: Int, val eur: Double, val level: Level, val current: B
 class Now(
     val level: Level?, val title: String, val reason: String?,
     val used: Double?, val usual: Double?, val until: Int,
-    val watt: Double?, val wattText: String?, val perHour: Double?, val stands: List<Stand>, val noStand: String?,
+    val watt: Double?, val wattText: String?, val wattSpan: String?, val perHour: Double?, val stands: List<Stand>, val noStand: String?,
     val price: Double?, val priceLevel: Level?, val dynamic: Boolean,
     val tip: String?, val error: String?
 )
@@ -32,6 +32,7 @@ class Now(
 /** Verbrauch bis zur letzten vollen Stunde und das eigene Mittel für genau dieselben Stunden. */
 class Pace(val used: Double, val usual: Double, val until: Int, val usualNow: Double?)
 
+private fun clock(t: Long) = Instant.ofEpochSecond(t).atZone(zone).format(de("HH:mm"))
 private fun Long.hour() = Instant.ofEpochSecond(this).atZone(zone).hour
 private fun Map<Long, Double>.byHour() = entries.groupBy { it.key.hour() }.mapValues { (_, e) -> e.sumOf { it.value } }
 
@@ -101,7 +102,9 @@ object NowCalc {
             else -> "${Math.abs(pct)} % ${if (pct > 0) "mehr" else "weniger"} als üblich bis ${pace.until} Uhr."
         }
         return Now(
-            level, title, reason, pace?.used, pace?.usual, pace?.until ?: 0, watt, watt?.let { wattText(ctx, it, meters) } ?: "keine Angabe".takeIf { meters.any { s.liveSilent(it.id) } }, if (watt != null && rate != null) watt / 1000 * rate else null,
+            level, title, reason, pace?.used, pace?.usual, pace?.until ?: 0, watt, watt?.let { wattText(ctx, it, meters) } ?: "keine Angabe".takeIf { meters.any { s.liveSilent(it.id) } },
+            if (watt == null) null else meters.mapNotNull { s.liveSpan(it.id) }.takeIf { it.isNotEmpty() }?.let { l -> "Mittel aus dem Zählerstand, ${clock(l.minOf { it.first })} bis ${clock(l.maxOf { it.second })} Uhr" },
+            if (watt != null && rate != null) watt / 1000 * rate else null,
             stands, "Tibber liefert keinen Zählerstand.".takeIf { stands.isEmpty() && db.connections().any { c -> c.provider == Provider.TIBBER && meters.any { it.connectionId == c.id } } },
             price, pl, dynamic,
             tip(slots, sec, today) { v, d -> shown(v, d) }, s.boerseError.takeIf { s.boerse && slot == null }

@@ -77,7 +77,9 @@ class Settings(ctx: Context) {
     fun live(meterId: Long): Pair<Double, Long>? =
         p.getString("live_$meterId", null)?.split("|")?.let { it[0].toDouble() to it[1].toLong() }
     /** Die Leistung ist aus dem Zählerstand gerechnet, nicht vom Zähler gemeldet. */
-    fun liveApprox(meterId: Long) = p.getString("live_$meterId", null)?.endsWith("|ca") == true
+    fun liveApprox(meterId: Long) = p.getString("live_$meterId", null)?.contains("|ca") == true
+    /** Zeitraum, aus dem die gerechnete Leistung stammt. */
+    fun liveSpan(meterId: Long): Pair<Long, Long>? = p.getString("live_$meterId", null)?.split("|")?.takeIf { it.size == 5 }?.let { it[3].toLong() to it[4].toLong() }
     fun liveSilent(meterId: Long) = p.getBoolean("stumm_$meterId", false)
     /** Letzter vom Anbieter gemeldeter Zählerstand, in der Einheit des Zählers. */
     fun counter(meterId: Long): Pair<Double, Long>? =
@@ -86,11 +88,11 @@ class Settings(ctx: Context) {
         if (m.kind == Kind.STROM) {
             p.edit().putBoolean("stumm_${m.id}", l.silent).apply()
             if (l.silent) p.edit().remove("live_${m.id}").apply()
-            l.watt?.let { setLive(m.id, it, l.ts, l.approx) }
+            l.watt?.let { setLive(m.id, it, l.ts, l.mean) }
         }
         l.counter?.let { p.edit().putString("stand_${m.id}", "$it|${l.ts}").apply() }
     }
-    fun setLive(meterId: Long, watt: Double, ts: Long, approx: Boolean = false) = p.edit().putString("live_$meterId", "$watt|$ts" + if (approx) "|ca" else "").apply()
+    fun setLive(meterId: Long, watt: Double, ts: Long, mean: Mean? = null) = p.edit().putString("live_$meterId", "$watt|$ts" + (mean?.let { "|ca|${it.from}|${it.to}" } ?: "")).apply()
 
     /** Zugang zum Zählerheld-Konto, verschlüsselt. Null heißt: nicht angemeldet. */
     val account: String? get() = p.getString("konto", null)

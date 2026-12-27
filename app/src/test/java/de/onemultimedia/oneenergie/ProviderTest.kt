@@ -80,7 +80,7 @@ class ProviderTest {
             }
         }
         val s = Inexogy("a", "b", server.url("/v1/"))
-        s.live("a")!!.let { assertEquals(400.0, it.watt!!, .5); assertTrue(it.approx) }
+        s.live("a")!!.let { assertEquals(400.0, it.watt!!, .5); assertNotNull(it.mean) }
         s.live("a"); assertEquals(1, seen.count { it.path!!.contains("readings") })
         moving = false
         s.live("b")!!.let { assertNull(it.watt); assertTrue(it.silent); assertEquals(5.0, it.counter!!, 1e-9) }
@@ -89,10 +89,20 @@ class ProviderTest {
     @Test fun leistungAusZaehlerstand() {
         // Zähler springt nur in ganzen kWh, alle 90 Minuten
         val grob = (0..140).map { it * 180L to Math.floor(it * 180 / 5400.0) }
-        assertEquals(1000 / 1.5, meanWatt(grob, 140 * 180L)!!, 1.0)
+        assertEquals(1000 / 1.5, meanWatt(grob, 140 * 180L)!!.watt, 1.0)
         // Alle vier Stunden ein Sprung: zu grob für ein ehrliches „jetzt“
         assertNull(meanWatt((0..200).map { it * 180L to Math.floor(it * 180 / 14400.0) }, 36000))
         assertNull(meanWatt(emptyList(), 0))
+        // 400 W, danach kommen eine Stunde lang keine neuen Stände: Der Wert darf nicht sinken.
+        val fein = (0..40).map { it * 180L to it * .02 }
+        for (spaeter in longArrayOf(0, 600, 1800, 3600)) meanWatt(fein, 7200 + spaeter)!!.let { assertEquals(400.0, it.watt, 1e-6); assertEquals(7200L, it.to) }
+        assertNull(meanWatt(fein, 7200 + 10_801L))
+        // Meldet der Zähler aber wirklich eine Stunde Stillstand, ist es weniger.
+        val still = fein + (1..20).map { 7200 + it * 180L to .8 }
+        assertTrue(meanWatt(still, 10_800)!!.watt < 80)
+        // Grobe Schritte: kurz nach und kurz vor dem nächsten Sprung derselbe Wert
+        val stufe = (0..60).map { it * 180L to Math.floor(it * 180 / 1800.0) / 10 }
+        for (n in 50..60) assertEquals(200.0, meanWatt(stufe.take(n + 1), n * 180L)!!.watt, 1e-6)
     }
 
     @Test fun falschesPasswort() {
