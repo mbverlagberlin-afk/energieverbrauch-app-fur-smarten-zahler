@@ -24,6 +24,8 @@ function zhk_campaign() {
 
 /** Läuft Firmenwerbung, wechselt sie sich mit eigenen Angeboten ab. Produkte, die es nicht mehr gibt, fallen weg. */
 function zhk_offer() {
+    // HolDir Plus schaltet die Werbung ab.
+    if (!apply_filters('zhk_show_ads', true)) return null;
     $c = zhk_campaign(); if ($c && wp_rand(0, 1)) return $c;
     $all = zhk_offers(); shuffle($all);
     foreach ($all as $o) {
