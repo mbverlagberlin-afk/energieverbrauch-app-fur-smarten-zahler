@@ -2,13 +2,13 @@
 /**
  * Plugin Name: Zählerheld Konto
  * Description: Kundenkonto für die App Zählerheld auf eigener Seite (/zaehlerheld/): Nebenkostenabrechnungen eintragen oder aus dem PDF auslesen, Jahre vergleichen, mit der App abgleichen. Shortcode [zaehlerheld]. Nutzt WooCommerce für Konten und Bezahlung.
- * Version: 1.0.0
+ * Version: 1.0.3
  * Author: OneBerlin Media
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
 
-const ZHK_VERSION = '1.0.0';
+const ZHK_VERSION = '1.0.3';
 require __DIR__ . '/auslesen.php';
 
 /** Posten wie in der App (Bills.kt). Die Schlüssel stehen in gespeicherten Daten und dürfen sich nicht ändern. */
@@ -71,10 +71,11 @@ function zhk_register($email, $password, $agreed) {
     if (email_exists($email)) return new WP_Error('zhk', 'Zu dieser E-Mail-Adresse gibt es schon ein Konto. Bitte melde dich an.');
     if (zhk_limited('reg' . zhk_ip(), 20, HOUR_IN_SECONDS)) return new WP_Error('zhk', 'Zu viele neue Konten. Bitte versuch es später noch einmal.');
     $role = get_role('customer') ? 'customer' : 'subscriber';
-    $id = function_exists('wc_create_new_customer') ? wc_create_new_customer($email, '', $password)
-        : wp_insert_user(array('user_login' => $email, 'user_email' => $email, 'user_pass' => $password, 'role' => $role));
+    // Nicht über WooCommerce: dort verlangt der Film-Bereich Angaben zur Firma.
+    $id = wp_insert_user(array('user_login' => $email, 'user_email' => $email, 'user_pass' => $password, 'role' => $role));
+    // So meldet sich der Spam-Schutz von WordPress.com, wenn er eine Anmeldung ablehnt.
+    if (is_wp_error($id) && $id->get_error_code() === 'empty_data') return new WP_Error('zhk', 'Der Spam-Schutz hat die Anmeldung abgelehnt. Bitte versuch es mit einer anderen E-Mail-Adresse oder schreib uns über die Kontaktseite.');
     if (is_wp_error($id)) return $id;
-    (new WP_User($id))->set_role($role);
     update_user_meta($id, 'zhk_agreed', time());
     return $id;
 }
@@ -262,7 +263,14 @@ add_filter('wp_privacy_personal_data_erasers', function ($l) {
 });
 
 // ---------- Seite ----------
-add_shortcode('zaehlerheld', function () {
+function zhk_is_page() { return is_page((int) get_option('zhk_page')); }
+// Aus dem Zwischenspeicher kämen abgelaufene Formulare.
+add_action('template_redirect', function () { if (zhk_is_page()) { if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE', true); nocache_headers(); } }, 1);
+foreach (array('sharing_show', 'wpl_is_likes_visible') as $f) add_filter($f, function ($on) { return zhk_is_page() ? false : $on; }, 99);
+// Die Werbung der Webseite schiebt sich zwischen Absätze. Deshalb kommt der Inhalt erst, wenn alle anderen fertig sind.
+add_shortcode('zaehlerheld', function () { return doing_filter('the_content') ? '<div id="zhk-platz"></div>' : zhk_page_html(); });
+add_filter('the_content', function ($c) { return strpos($c, '<div id="zhk-platz"></div>') === false ? $c : str_replace('<div id="zhk-platz"></div>', zhk_page_html(), $c); }, PHP_INT_MAX);
+function zhk_page_html() {
     $v = ZHK_VERSION; $url = plugins_url('assets/', __FILE__);
     wp_enqueue_style('zhk', $url . 'konto.css', array(), $v);
     $privacy = 'https://oneberlinmedia.de/app-store/zaehlerheld-datenschutz-2/';
@@ -302,4 +310,4 @@ add_shortcode('zaehlerheld', function () {
   </section>
 </div>
 <?php return ob_get_clean();
-});
+}
