@@ -98,7 +98,7 @@ class ScreenTest {
         await("Jetzt 342 W"); shot("1_tag")
         rule.onNodeWithText("Monat").performClick(); await("Zusammen"); Thread.sleep(300); shot("2_monat")
         rule.onNodeWithText("Vergleiche den Betrag", substring = true).performScrollTo(); shot("17_prognose")
-        rule.onNode(hasText("Strom") and hasClickAction()).performClick(); await("Balken antippen"); shot("3_strom_monat")
+        rule.onNode(hasText("Strom") and hasClickAction()).performScrollTo().performClick(); await("Balken antippen"); shot("3_strom_monat")
         rule.onNodeWithText("Jahr").performClick(); await("Januar"); shot("4_strom_jahr")
         rule.onNodeWithText("Ablesen").performClick(); await("Fotografieren"); shot("5_ablesen")
         rule.onNodeWithText("Kaltwasser").performClick(); await("m³ am")
