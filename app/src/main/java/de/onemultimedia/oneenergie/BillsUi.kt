@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,8 +53,17 @@ fun BillsScreen() {
     val c = LocalPalette.current
     var editing by remember { mutableStateOf<Bill?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var found by remember { mutableStateOf<Found?>(null) }
+    var page by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
     val bills = loaded { Db.get(it).bills() }
-    if (adding || editing != null) { BillForm(editing, bills?.firstOrNull()) { adding = false; editing = null }; return }
+    // Beim Öffnen, nach dem Anmelden und nach jeder eigenen Änderung mit dem Konto abgleichen
+    val stamp = loaded { (Settings(it).account != null) to Db.get(it).billsOut().toString().hashCode() }
+    LaunchedEffect(stamp) { if (stamp?.first == true) problem = Account.sync(ctx) }
+    if (adding || editing != null || found != null) { BillForm(editing, bills?.firstOrNull(), found) { adding = false; editing = null; found = null }; return }
+    if (page == "login") { LoginPage { page = null }; return }
+    if (page == "weg") { DeleteAccountPage { page = null }; return }
     var chosen by remember { mutableStateOf<Long?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
         Title("Nebenkosten")
@@ -75,6 +85,7 @@ fun BillsScreen() {
             OutlinedButton({ editing = b }, Modifier.fillMaxWidth().height(48.dp)) { Text("Abrechnung ${b.title} bearbeiten") }
         }
         Button({ adding = true }, Modifier.fillMaxWidth().height(48.dp)) { Text("Abrechnung eintragen") }
+        AccountCard(problem, { problem = null; page = "login" }, { page = "weg" }) { found = it }
         if (b != null) Text("Der Vergleich hilft beim Einordnen und ersetzt keine Rechtsberatung.", color = c.ink2, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
     }
@@ -180,21 +191,22 @@ private fun Items(b: Bill) {
 }
 
 @Composable
-private fun BillForm(old: Bill?, latest: Bill?, onClose: () -> Unit) {
+private fun BillForm(old: Bill?, latest: Bill?, found: Found?, onClose: () -> Unit) {
     val ctx = LocalContext.current; val c = LocalPalette.current; val scope = rememberCoroutineScope()
     val lastYear = LocalDate.now().minusYears(1)
-    var from by remember { mutableStateOf(old?.from ?: latest?.to?.plusDays(1)?.takeIf { it.plusYears(1) <= LocalDate.now() } ?: lastYear.withDayOfYear(1)) }
-    var to by remember { mutableStateOf(old?.to ?: from.plusYears(1).minusDays(1)) }
+    var from by remember { mutableStateOf(old?.from ?: found?.from ?: latest?.to?.plusDays(1)?.takeIf { it.plusYears(1) <= LocalDate.now() } ?: lastYear.withDayOfYear(1)) }
+    var to by remember { mutableStateOf(old?.to ?: found?.to ?: from.plusYears(1).minusDays(1)) }
     var picking by remember { mutableStateOf<Boolean?>(null) }
-    var prepaid by remember { mutableStateOf(old?.prepaid?.let(::plain) ?: "") }
+    var prepaid by remember { mutableStateOf((old?.prepaid ?: found?.prepaid)?.let(::plain) ?: "") }
     var asking by remember { mutableStateOf(false) }
-    val cost = remember { mutableStateMapOf<Post, String>().apply { old?.items?.forEach { (p, i) -> put(p, plain(i.cost)) } } }
-    val usage = remember { mutableStateMapOf<Post, String>().apply { old?.items?.forEach { (p, i) -> i.usage?.let { put(p, plain(it)) } } } }
+    val cost = remember { mutableStateMapOf<Post, String>().apply { (old?.items ?: found?.items)?.forEach { (p, i) -> put(p, plain(i.cost)) } } }
+    val usage = remember { mutableStateMapOf<Post, String>().apply { (old?.items ?: found?.items)?.forEach { (p, i) -> i.usage?.let { put(p, plain(it)) } } } }
     val fine = (cost.values + usage.values + prepaid).all { it.isBlank() || parseNumber(it, true) != null }
     // Verbrauch ohne Kosten ginge beim Speichern verloren
     val lonely = Post.entries.firstOrNull { !usage[it].isNullOrBlank() && cost[it].isNullOrBlank() }
     val items = Post.entries.mapNotNull { p -> cost[p]?.let { parseNumber(it, true) }?.let { c -> p to Item(c, usage[p]?.let { parseNumber(it, true) }) } }.toMap()
     FormPage(if (old == null) "Neue Abrechnung" else "Abrechnung", onClose, form = {
+        if (found != null) Text("${found.items.size} Posten erkannt. Bitte vergleiche alles mit deiner Abrechnung, bevor du speicherst.", fontWeight = FontWeight.SemiBold)
         Text("Zeitraum", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ picking = true }, Modifier.weight(1f)) { Text("Von ${from.format(de("dd.MM.yyyy"))}") }
@@ -214,7 +226,7 @@ private fun BillForm(old: Bill?, latest: Bill?, onClose: () -> Unit) {
         if (items.isNotEmpty()) Row(Modifier.fillMaxWidth()) { Text("Summe", Modifier.weight(1f), fontWeight = FontWeight.Bold); Text(euro(items.values.sumOf { it.cost }), fontWeight = FontWeight.Bold) }
     }) {
         Button({
-            val b = Bill(from, to, items, parseNumber(prepaid, true), old?.id ?: 0)
+            val b = Bill(from, to, items, parseNumber(prepaid, true), old?.id ?: 0).let { n -> if (old == null) n else n.copy(uid = old.uid, updated = old.updated) }
             scope.launch(Dispatchers.IO) { Db.get(ctx).putBill(b) }.invokeOnCompletion { onClose() }
         }, Modifier.fillMaxWidth().height(48.dp), enabled = fine && lonely == null && items.isNotEmpty() && to > from) { Text("Speichern") }
         if (old != null) TextButton({ asking = true }) { Text("Abrechnung löschen", color = c.error) }

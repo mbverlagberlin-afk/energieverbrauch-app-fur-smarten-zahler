@@ -1,7 +1,18 @@
 // Nachgebautes Home Assistant (WebSocket ohne Zusatzpaket) für den Emulatortest: Strom 0,4 kWh und Wasser 0,01 m³ je Stunde
 import http from 'node:http'; import crypto from 'node:crypto'
 const H=3600e3
-const srv=http.createServer((q,r)=>{r.statusCode=404;r.end()})
+// Nachgebautes Zählerheld-Konto: merkt sich Abrechnungen und schreibt mit, welchen Text die App erkannt hat
+let bills=[]
+const srv=http.createServer((q,r)=>{ let b=''; q.on('data',d=>b+=d); q.on('end',()=>{
+ const out=(c,o)=>{r.statusCode=c;r.setHeader('content-type','application/json');r.end(JSON.stringify(o))}, p=q.url.replace('/konto/',''), j=b?JSON.parse(b):{}
+ if(!q.url.startsWith('/konto/')) return out(404,{})
+ console.log('konto',q.method,p)
+ if(p=='login') return j.password=='geheim'?out(200,{token:'1.x',email:j.email}):out(401,{message:'E-Mail-Adresse oder Passwort stimmt nicht.'})
+ if(q.headers['x-zaehlerheld-token']!='1.x') return out(401,{})
+ if(p=='read'){ console.log('erkannt',JSON.stringify(j.text)); const z=n=>{const m=j.text.split('\n').find(l=>l.startsWith(n)); const a=m&&m.match(/\d[\d.]*,\d\d/g); return a?Number(a.at(-1).replace('.','').replace(',','.')):0}
+  return out(200,{bill:{from:'2023-01-01',to:'2023-12-31',items:{HEIZUNG:{cost:z('Heizkosten'),usage:null},WASSER:{cost:z('Kaltwasser'),usage:null},MUELL:{cost:z('Müll'),usage:null}},prepaid:null},credits:0}) }
+ if(j.bills) for(const n of j.bills){const i=bills.findIndex(x=>x.uid==n.uid); if(i<0) bills.push(n); else if(bills[i].updated<n.updated) bills[i]=n}
+ out(200,{bills,credits:1}) }) })
 srv.on('upgrade',(q,s)=>{ console.log('verbunden',q.url)
  s.write('HTTP/1.1 101 X\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+crypto.createHash('sha1').update(q.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')+'\r\n\r\n')
  const send=o=>{const b=Buffer.from(JSON.stringify(o));const h=b.length<126?Buffer.from([129,b.length]):b.length<65536?Buffer.from([129,126,b.length>>8,b.length&255]):(()=>{const x=Buffer.alloc(10);x[0]=129;x[1]=127;x.writeBigUInt64BE(BigInt(b.length),2);return x})();s.write(Buffer.concat([h,b]))}

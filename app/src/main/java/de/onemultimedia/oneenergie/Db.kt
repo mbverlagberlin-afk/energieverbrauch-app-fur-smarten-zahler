@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import java.time.LocalDate
 
-class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db", null, 3) {
+class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db", null, 4) {
     companion object {
         @Volatile private var instance: Db? = null
         fun get(ctx: Context) = instance ?: synchronized(this) { instance ?: Db(ctx.applicationContext).also { instance = it } }
@@ -34,24 +34,64 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db",
         )
         db.execSQL("CREATE TABLE readings(id INTEGER PRIMARY KEY AUTOINCREMENT, meter_id INTEGER NOT NULL REFERENCES meters(id) ON DELETE CASCADE, ts INTEGER NOT NULL, value REAL NOT NULL)")
         db.execSQL("CREATE INDEX readings_ts ON readings(meter_id, ts)")
-        createPrices(db); createBills(db)
+        createPrices(db); createBills(db); addSync(db)
     }
 
     private fun createBills(db: SQLiteDatabase) = db.execSQL("CREATE TABLE bills(id INTEGER PRIMARY KEY AUTOINCREMENT, start INTEGER NOT NULL, data TEXT NOT NULL)")
 
     /** Neueste zuerst. */
-    fun bills(): List<Bill> = readableDatabase.rawQuery("SELECT id,data FROM bills ORDER BY start DESC, id DESC", null).use { c -> buildList { while (c.moveToNext()) add(Bill.parse(c.getLong(0), c.getString(1))) } }
+    fun bills(): List<Bill> = readableDatabase.rawQuery("SELECT id,data,uid,updated FROM bills WHERE deleted=0 ORDER BY start DESC, id DESC", null).use { c ->
+        buildList { while (c.moveToNext()) add(Bill.parse(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3))) }
+    }
     fun putBill(b: Bill) {
-        val v = ContentValues().apply { put("start", b.from.toEpochDay()); put("data", b.json()) }
+        val v = ContentValues().apply { put("start", b.from.toEpochDay()); put("data", b.json()); put("uid", b.uid); put("updated", later(b.updated)) }
         if (b.id == 0L) writableDatabase.insertOrThrow("bills", null, v) else writableDatabase.update("bills", v, "id=?", arrayOf("${b.id}"))
         changed()
     }
-    fun deleteBill(id: Long) { writableDatabase.delete("bills", "id=?", arrayOf("$id")); changed() }
+    /** Es bleibt ein Vermerk ohne Inhalt, damit der Abgleich mit dem Konto die Abrechnung nicht zurückbringt. */
+    fun deleteBill(id: Long) {
+        val old = bills().firstOrNull { it.id == id } ?: return
+        writableDatabase.update("bills", ContentValues().apply { put("data", ""); put("deleted", 1); put("updated", later(old.updated)) }, "id=?", arrayOf("$id")); changed()
+    }
+    /** Auch mit einer zurückgestellten Uhr ist die neue Fassung jünger als die alte. */
+    private fun later(old: Long) = maxOf(System.currentTimeMillis(), old + 1)
+
+    private fun addSync(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE bills ADD COLUMN uid TEXT NOT NULL DEFAULT ''"); db.execSQL("ALTER TABLE bills ADD COLUMN updated INTEGER NOT NULL DEFAULT 1"); db.execSQL("ALTER TABLE bills ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0")
+        val ids = db.rawQuery("SELECT id FROM bills", null).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+        ids.forEach { db.execSQL("UPDATE bills SET uid=? WHERE id=?", arrayOf<Any>(java.util.UUID.randomUUID().toString(), it)) }
+        db.execSQL("CREATE UNIQUE INDEX bills_uid ON bills(uid)")
+    }
+
+    /** Alle Abrechnungen samt Löschvermerken, so wie das Konto sie erwartet. */
+    fun billsOut(): org.json.JSONArray = org.json.JSONArray().apply {
+        bills().forEach { put(it.data().put("uid", it.uid).put("updated", it.updated)) }
+        readableDatabase.rawQuery("SELECT uid,updated FROM bills WHERE deleted=1", null).use { c -> while (c.moveToNext()) put(org.json.JSONObject().put("uid", c.getString(0)).put("updated", c.getLong(1)).put("deleted", true)) }
+    }
+
+    /** Übernimmt aus dem Konto nur, was jünger ist als die Fassung auf dem Handy. */
+    fun billsIn(list: List<org.json.JSONObject>) {
+        var any = false; val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (o in list) {
+                val uid = o.getString("uid"); val updated = o.getLong("updated"); val gone = o.optBoolean("deleted")
+                val mine = db.rawQuery("SELECT updated FROM bills WHERE uid=?", arrayOf(uid)).use { if (it.moveToFirst()) it.getLong(0) else null }
+                if (mine != null && mine >= updated) continue
+                val b = if (gone) null else Bill.parse(0, o.toString(), uid, updated)
+                val v = ContentValues().apply { put("uid", uid); put("updated", updated); put("deleted", if (gone) 1 else 0); put("data", b?.json() ?: ""); if (b != null || mine == null) put("start", b?.from?.toEpochDay() ?: 0) }
+                if (mine == null) db.insertOrThrow("bills", null, v) else db.update("bills", v, "uid=?", arrayOf(uid))
+                any = true
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        if (any) changed()
+    }
 
     // Börsenpreis in Euro je kWh, ohne Aufschläge
     private fun createPrices(db: SQLiteDatabase) = db.execSQL("CREATE TABLE prices(ts INTEGER PRIMARY KEY, secs INTEGER NOT NULL, eur REAL NOT NULL)")
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) createPrices(db); if (old < 3) createBills(db) }
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) createPrices(db); if (old < 3) createBills(db); if (old < 4) addSync(db) }
 
     fun meters(): List<Meter> = readableDatabase.rawQuery("SELECT id,kind,name,unit,factor,connection_id,remote_id FROM meters ORDER BY id", null).use { c ->
         buildList {

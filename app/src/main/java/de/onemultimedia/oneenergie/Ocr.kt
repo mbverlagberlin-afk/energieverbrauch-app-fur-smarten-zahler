@@ -29,6 +29,33 @@ object Ocr {
     /** Für die eigene Kamera: [photo] enthält nur den Ausschnitt im Rahmen. */
     suspend fun read(photo: Bitmap, unit: String, last: Double?): Result = pick(words(InputImage.fromBitmap(photo, 0)), unit, last, framed = true)
 
+    /** Text einer Seite, Zeile für Zeile wie im Dokument. Für Abrechnungen. */
+    suspend fun page(image: InputImage): String {
+        val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        try {
+            return suspendCancellableCoroutine { c ->
+                client.process(image).addOnSuccessListener { t ->
+                    val lines = t.textBlocks.flatMap { it.lines }
+                    // Schief fotografiert: Die mittlere Neigung der längeren Zeilen herausrechnen, sonst rutschen Beträge in die Nachbarzeile.
+                    val tilt = lines.mapNotNull { l -> l.cornerPoints?.let { p -> (p[1].x - p[0].x).takeIf { it > 3 * abs(p[3].y - p[0].y) }?.let { (p[1].y - p[0].y).toDouble() / it } } }.sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
+                    c.resume(rows(lines.flatMap { it.elements }.mapNotNull { e -> e.boundingBox?.let { Word(e.text, it.left, it.top, it.right, it.bottom) } }, tilt))
+                }.addOnFailureListener { c.resumeWithException(it) }
+            }
+        } finally { client.close() }
+    }
+
+    /** Fasst Wörter auf gleicher Höhe zu einer Zeile zusammen, auch wenn sie in verschiedenen Spalten stehen. */
+    internal fun rows(words: List<Word>, tilt: Double = 0.0): String {
+        class Row(var y: Double, val words: MutableList<Word>)
+        val rows = ArrayList<Row>()
+        for (w in words.sortedBy { it.cy - tilt * (it.l + it.r) / 2 }) {
+            val y = w.cy - tilt * (w.l + w.r) / 2
+            val r = rows.lastOrNull()?.takeIf { y - it.y < minOf(w.h, it.words.last().h) * .6 }
+            if (r == null) rows += Row(y, mutableListOf(w)) else { r.words += w; r.y += (y - r.y) / r.words.size }
+        }
+        return rows.joinToString("\n") { r -> r.words.sortedBy { it.l }.joinToString(" ") { it.text }.replace(Regex("(?<=\\d[.,]) (?=\\d)"), "") }
+    }
+
     /** Erkennt Text direkt auf dem Gerät, das Foto wird nirgendwohin geschickt. */
     private suspend fun words(image: InputImage): List<Word> {
         val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)

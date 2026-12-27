@@ -44,3 +44,14 @@ Zum Hochladen gehört der Schlüssel aus `play-key.properties`, der nie ins Repo
 
 ## Fremde Bestandteile
 Symbole `i_*.xml`: Material Icons von Google, Apache-Lizenz 2.0
+
+
+## Nebenkosten und Konto (`Bills.kt`, `Account.kt`)
+Betriebskostenabrechnungen werden von Hand eingetragen oder ausgelesen und Jahr für Jahr verglichen: Verbrauch und Preis getrennt, verschiedene Zeiträume umgerechnet. Kennt die App den eigenen Verbrauch, prüft sie die abgerechnete Menge.
+
+Das Konto ist freiwillig. Es liegt auf oneberlinmedia.de/zaehlerheld/ im eigenen WordPress-Plugin `webseite/zaehlerheld-konto`:
+- Abgleich: `POST /bills` schickt alle Abrechnungen mit `uid` und `updated`, die jüngere Fassung gewinnt. Gelöschtes bleibt als Vermerk ohne Inhalt.
+- Auslesen: Die App erkennt PDF und Fotos auf dem Handy, die Webseite liest nur PDFs mit Text. Zum Server geht nur der Text, er wird nicht gespeichert (`auslesen.php`).
+- Die erste Auslesung ist gratis, jede weitere ist ein WooCommerce-Produkt. Den Preis ändert man dort. Die Play-Fassung verweist nicht auf den Kauf.
+
+`-PaccountApi=http://…` setzt für Tests eine andere Adresse.

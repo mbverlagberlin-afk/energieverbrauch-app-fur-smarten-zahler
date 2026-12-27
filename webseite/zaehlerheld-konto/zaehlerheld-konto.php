@@ -2,13 +2,13 @@
 /**
  * Plugin Name: Zählerheld Konto
  * Description: Kundenkonto für die App Zählerheld auf eigener Seite (/zaehlerheld/): Nebenkostenabrechnungen eintragen oder aus dem PDF auslesen, Jahre vergleichen, mit der App abgleichen. Shortcode [zaehlerheld]. Nutzt WooCommerce für Konten und Bezahlung.
- * Version: 1.0.3
+ * Version: 1.1.0
  * Author: OneBerlin Media
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
 
-const ZHK_VERSION = '1.0.3';
+const ZHK_VERSION = '1.1.0';
 require __DIR__ . '/auslesen.php';
 
 /** Posten wie in der App (Bills.kt). Die Schlüssel stehen in gespeicherten Daten und dürfen sich nicht ändern. */
@@ -50,6 +50,15 @@ register_activation_hook(__FILE__, function () {
         update_option('zhk_product', $p->save());
     }
 });
+
+// Einmal je Version: Preis setzen, falls noch keiner feststeht. Ein von Hand geänderter Preis bleibt.
+add_action('init', function () {
+    if (get_option('zhk_version') === ZHK_VERSION || !function_exists('wc_get_product')) return;
+    $p = wc_get_product((int) get_option('zhk_product'));
+    if (!$p) return;
+    if ((float) $p->get_regular_price() <= 0) { $p->set_regular_price('2.99'); $p->set_status('publish'); $p->save(); }
+    update_option('zhk_version', ZHK_VERSION);
+}, 20);
 
 // ---------- Konto ----------
 function zhk_limited($what, $max, $secs, $add = true) {
@@ -104,6 +113,22 @@ add_action('template_redirect', function () {
     wp_set_current_user($r); wp_set_auth_cookie($r, true);
     wp_safe_redirect(get_permalink((int) get_option('zhk_page'))); exit;
 });
+
+/**
+ * Löscht alles von Zählerheld. Das ganze Konto verschwindet nur, wenn es hier entstanden ist und sonst nichts daran hängt,
+ * sonst wären Einkäufe oder Anzeigen auf der Webseite mit weg.
+ */
+function zhk_delete_account($u) {
+    global $wpdb; $id = $u->ID;
+    $own = get_user_meta($id, 'zhk_agreed', true) && array_values($u->roles) === array(get_role('customer') ? 'customer' : 'subscriber');
+    $orders = function_exists('wc_get_orders') && wc_get_orders(array('customer_id' => $id, 'limit' => 1, 'return' => 'ids', 'status' => 'any'));
+    $content = $wpdb->get_var($wpdb->prepare("SELECT ID FROM {$wpdb->posts} WHERE post_author=%d LIMIT 1", $id));
+    $wpdb->delete(zhk_table(), array('user_id' => $id));
+    delete_user_meta($id, 'zhk_tokens');
+    if (!$own || $orders || $content) return 'data';
+    require_once ABSPATH . 'wp-admin/includes/user.php';
+    return wp_delete_user($id) ? 'account' : 'data';
+}
 
 /** Zugang der App: „Nutzer.Zufall“, gespeichert ist nur die Prüfsumme. */
 function zhk_new_token($user_id) {
@@ -174,7 +199,7 @@ function zhk_spend($user_id) {
 }
 function zhk_buy_url() {
     $p = function_exists('wc_get_product') ? wc_get_product((int) get_option('zhk_product')) : null;
-    return $p && $p->get_status() === 'publish' && $p->get_price() > 0 ? array('url' => add_query_arg('add-to-cart', $p->get_id(), wc_get_checkout_url()), 'price' => html_entity_decode(wp_strip_all_tags(wc_price($p->get_price())))) : null;
+    return $p && $p->get_status() === 'publish' && $p->get_price() > 0 ? array('url' => add_query_arg('add-to-cart', $p->get_id(), wc_get_checkout_url()), 'price' => html_entity_decode(wp_strip_all_tags(wc_price(wc_get_price_to_display($p))))) : null;
 }
 function zhk_paid($order_id) {
     $o = wc_get_order($order_id); if (!$o || !$o->get_customer_id() || $o->get_meta('_zhk_done')) return;
@@ -225,16 +250,31 @@ add_action('rest_api_init', function () {
         foreach ($clean as $c) zhk_store($id, $c);
         return zhk_state();
     });
-    $route('/bills', 'DELETE', function () { global $wpdb; $wpdb->delete(zhk_table(), array('user_id' => get_current_user_id())); return zhk_state(); });
+    // Löschvermerke bleiben stehen, sonst lädt die App die Abrechnungen beim nächsten Abgleich wieder hoch.
+    $route('/bills', 'DELETE', function () {
+        $id = get_current_user_id();
+        foreach (zhk_bills($id) as $b) if (empty($b['deleted'])) zhk_store($id, array('uid' => $b['uid'], 'updated' => max((int) (microtime(true) * 1000), $b['updated'] + 1), 'deleted' => true));
+        return zhk_state();
+    });
+    $route('/account', 'DELETE', function ($r) {
+        $u = wp_get_current_user();
+        if (zhk_staff($u)) return new WP_Error('zhk', 'Dieses Konto lässt sich hier nicht löschen.', array('status' => 400));
+        $ok = zhk_check_login($u->user_email, (string) $r['password']);
+        if (is_wp_error($ok)) return new WP_Error('zhk_password', $ok->get_error_code() === 'zhk' && ($ok->get_error_data()['status'] ?? 0) === 429 ? $ok->get_error_message() : 'Das Passwort stimmt nicht.', array('status' => 400));
+        return array('deleted' => zhk_delete_account($u));
+    });
     $route('/read', 'POST', function ($r) {
         $id = get_current_user_id(); $text = $r['text'];
         if (!is_string($text) || strlen($text) > 300000) return new WP_Error('zhk', 'Das Dokument ist zu groß.', array('status' => 400));
-        if (zhk_credits($id) < 1) return new WP_Error('zhk_credit', 'Dein Guthaben ist aufgebraucht.', array('status' => 402));
+        // Dasselbe Dokument kostet eine Woche lang nicht noch einmal, falls beim ersten Mal die Verbindung abriss. Gemerkt wird nur eine Prüfsumme.
+        $seen = 'zhk_' . md5('text' . $id . $text . wp_salt()); $free = (bool) get_transient($seen);
+        if (!$free && zhk_credits($id) < 1) return new WP_Error('zhk_credit', 'Dein Guthaben ist aufgebraucht.', array('status' => 402));
         if (zhk_limited('read' . $id, 30, HOUR_IN_SECONDS)) return new WP_Error('zhk', 'Zu viele Versuche. Bitte warte eine Stunde.', array('status' => 429));
         $b = zhk_read($text);
         // Zu wenig erkannt kostet nichts.
         if (count($b['items']) < 3) return new WP_Error('zhk_unreadable', 'In diesem Dokument waren zu wenige Posten zu erkennen. Das hat kein Guthaben gekostet. Bitte trage die Werte von Hand ein.', array('status' => 422));
-        if (!zhk_spend($id)) return new WP_Error('zhk_credit', 'Dein Guthaben ist aufgebraucht.', array('status' => 402));
+        if (!$free && !zhk_spend($id)) return new WP_Error('zhk_credit', 'Dein Guthaben ist aufgebraucht.', array('status' => 402));
+        set_transient($seen, 1, WEEK_IN_SECONDS);
         return array('bill' => $b, 'credits' => zhk_credits($id));
     });
 });

@@ -161,6 +161,21 @@ class ScreenTest {
         rule.waitUntil(10_000) { db.bills().size == 2 }
     }
 
+    @Test fun konto() {
+        val web = okhttp3.mockwebserver.MockWebServer(); web.start(); val api = Account.api
+        fun answer(s: String) = web.enqueue(okhttp3.mockwebserver.MockResponse().setBody(s))
+        Account.api = web.url("/v1").toString(); Account.seal = { "z$it" }; Account.open = { it.drop(1) }
+        try {
+            rule.setContent { AppTheme(false) { Root() } }
+            fun await(t: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("Nebenkosten").performClick(); await("Anmelden oder Konto anlegen"); shot("24_konto_aus")
+            rule.onNodeWithText("Anmelden oder Konto anlegen").performScrollTo().performClick(); await("Neues Konto anlegen")
+            rule.onNodeWithText("E-Mail").performTextInput("a@example.com"); rule.onNodeWithText("Passwort").performTextInput("geheim"); shot("25_anmelden")
+            answer("""{"token":"1.x","email":"a@example.com"}"""); answer("""{"bills":[],"credits":1}""")
+            rule.onNodeWithText("Anmelden").performScrollTo().performClick(); await("Noch 1 Auslesung frei"); shot("26_konto_an")
+        } finally { web.shutdown(); Account.api = api; Account.seal = Vault::seal; Account.open = Vault::open }
+    }
+
     @Test fun leer() {
         rule.setContent { AppTheme(false) { Root() } }
         await("Womit"); shot("0_start")

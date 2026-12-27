@@ -18,7 +18,7 @@ function zhk_de($s) { return (float) str_replace(array('.', ','), array('', '.')
  * Das Ergebnis ist ein Vorschlag, die Seite legt es vor dem Speichern zur Kontrolle vor.
  */
 function zhk_read($text) {
-    $out = array('from' => null, 'to' => null, 'items' => array(), 'prepaid' => null); $seen = array(); $money = '/(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?![\d])(?!\s*(?:%|kwh|mwh|m²|qm|m³|m3|cbm))/iu';
+    $out = array('from' => null, 'to' => null, 'items' => array(), 'prepaid' => null); $seen = array(); $money = '/(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?![\d])(?!\s*(?:%|kwh|mwh|m²|qm|m³|m3|cbm|m2))/iu';
     foreach (preg_split('/\R/u', (string) $text) as $line) {
         $line = trim(preg_replace('/\s+/u', ' ', $line)); if ($line === '') continue; $low = mb_strtolower($line);
         if (!$out['from'] && preg_match('/(\d{1,2})\.(\d{1,2})\.(\d{4})\s*(?:-|–|—|bis(?:\s+zum)?)\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/u', $line, $d) && checkdate((int) $d[2], (int) $d[1], (int) $d[3]) && checkdate((int) $d[5], (int) $d[4], (int) $d[6])) {

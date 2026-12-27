@@ -119,7 +119,7 @@ fun SettingsScreen() {
         }
         message?.let { Text(it, color = c.ink2) }
         UpdateCard()
-        Text("Deine Daten bleiben auf dem Handy und in deiner Android-Sicherung. Zugangsdaten werden verschlüsselt gespeichert und nur an den jeweiligen Anbieter geschickt.", color = c.ink2, fontSize = 13.sp)
+        Text("Deine Daten bleiben auf dem Handy und in deiner Android-Sicherung. Nur mit einem Zählerheld-Konto werden deine Nebenkostenabrechnungen mit unserer Webseite abgeglichen. Zugangsdaten werden verschlüsselt gespeichert und nur an den jeweiligen Anbieter geschickt.", color = c.ink2, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
     }
     deleting?.let { (q, action) ->

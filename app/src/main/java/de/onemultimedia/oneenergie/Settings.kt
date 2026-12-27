@@ -92,6 +92,14 @@ class Settings(ctx: Context) {
     }
     fun setLive(meterId: Long, watt: Double, ts: Long, approx: Boolean = false) = p.edit().putString("live_$meterId", "$watt|$ts" + if (approx) "|ca" else "").apply()
 
+    /** Zugang zum Zählerheld-Konto, verschlüsselt. Null heißt: nicht angemeldet. */
+    val account: String? get() = p.getString("konto", null)
+    val accountMail: String get() = p.getString("konto_mail", null).orEmpty()
+    var accountCredits: Int
+        get() = p.getInt("konto_guthaben", 0)
+        set(v) = p.edit().putInt("konto_guthaben", v).apply()
+    fun setAccount(sealed: String?, mail: String?) { p.edit().putString("konto", sealed).putString("konto_mail", mail).remove("konto_guthaben").apply(); Db.changed() }
+
     fun lastSync(connectionId: Long) = p.getLong("sync_$connectionId", 0)
     fun error(connectionId: Long): String? = p.getString("fehler_$connectionId", null)
     fun setSynced(connectionId: Long, error: String?) {

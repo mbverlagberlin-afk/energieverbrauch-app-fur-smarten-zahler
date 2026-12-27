@@ -23,11 +23,14 @@ android {
         applicationId = "de.onemultimedia.oneenergie"
         minSdk = 26
         targetSdk = if (play) 36 else 35 // Google Play verlangt 36
-        versionCode = (findProperty("appVersionCode") as String? ?: "8").toInt()
-        versionName = findProperty("appVersionName") as String? ?: "1.5.0"
+        versionCode = (findProperty("appVersionCode") as String? ?: "9").toInt()
+        versionName = findProperty("appVersionName") as String? ?: "1.6.0"
         // Für Tests lässt sich eine eigene Adresse setzen: -PupdateApi=http://…
         val api = findProperty("updateApi") as String? ?: "https://raw.githubusercontent.com/mbverlagberlin-afk/energieverbrauch-app-fur-smarten-zahler/updates/latest.json"
         buildConfigField("String", "UPDATE_API", "\"$api\"")
+        val account = findProperty("accountApi") as String? ?: "https://oneberlinmedia.de/wp-json/zaehlerheld/v1"
+        buildConfigField("String", "ACCOUNT_API", "\"$account\"")
+        buildConfigField("boolean", "PLAY", "$play")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     // gradle bundleRelease -Pplay baut die Fassung für den Play Store
@@ -68,7 +71,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    testOptions { unitTests { isIncludeAndroidResources = true } }
+    // Testklassen laufen nebeneinander, das spart Zeit
+    testOptions { unitTests { isIncludeAndroidResources = true; all { it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 3) } } }
 }
 
 dependencies {

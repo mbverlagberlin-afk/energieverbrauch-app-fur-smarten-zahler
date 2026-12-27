@@ -143,6 +143,33 @@ try:
         if 'Speichern' in texts(): break
         runter()
     tap('Speichern'); wait('1.480,50'); shot('10_nebenkosten')
+    # Konto: anmelden, abgleichen, echtes PDF auswählen und auf dem Handy erkennen lassen
+    adb('push', os.path.join(HERE, 'abrechnung.pdf'), '/sdcard/Download/abrechnung.pdf')
+    sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///storage/emulated/0/Download/abrechnung.pdf')
+    def bis(text):
+        for _ in range(8):
+            if any(x.strip() == text for x in texts()): return
+            runter()
+        fail(f'„{text}“ ist nicht zu finden')
+    def zu():
+        if b'mInputShown=true' in adb('shell', 'dumpsys', 'input_method'): sh('input keyevent 4'); time.sleep(1)
+    bis('Anmelden oder Konto anlegen'); tap('Anmelden oder Konto anlegen'); wait('Zählerheld-Konto')
+    tap('E-Mail'); sh('input text a@example.com'); zu(); tap('Passwort'); sh('input text geheim'); zu(); tap('Anmelden')
+    time.sleep(3); bis('PDF oder Fotos wählen'); shot('11_konto'); tap('PDF oder Fotos wählen'); time.sleep(5); shot('12_datei')
+    def pdf(): return [b for x, b, _ in nodes() if x.startswith('abrechnung')]
+    if not pdf():
+        tap('Show roots'); print('Orte:', texts())
+        for _ in range(6):
+            if 'Downloads' in texts(): break
+            time.sleep(4)
+        tap('Downloads', last=True); time.sleep(3)
+    if not pdf(): fail('Das Test-PDF ist nicht in der Auswahl')
+    b = pdf()[0]; sh(f'input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}'); time.sleep(2)
+    for x in ('Open', 'OPEN', 'Select', 'SELECT'):
+        if x in texts(): tap(x); break
+    t = wait('Posten erkannt', 90); shot('13_erkannt')
+    if '1004,55' not in t: fail('Heizkosten 1.004,55 nicht aus dem PDF erkannt')
+    bis('Speichern'); tap('Speichern'); wait('Nebenkosten'); print('Konto fertig')
     if P in adb('logcat', '-d', '-b', 'crash').decode(errors='replace'): fail('Absturz im Protokoll')
     print('Google-Versand:', re.findall(r"Transport backend '[^']*' is not registered", adb('logcat', '-d').decode(errors='replace'))[:1] or 'kein Hinweis im Protokoll')
     print('ALLES BESTANDEN')

@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 
 /** Posten einer Betriebskostenabrechnung. Mit [unit] lässt sich auch der Verbrauch eintragen. Die Namen stehen in gespeicherten Daten und dürfen sich nicht ändern. */
 enum class Post(val title: String, val unit: String? = null) {
@@ -15,22 +16,26 @@ enum class Post(val title: String, val unit: String? = null) {
 data class Item(val cost: Double, val usage: Double? = null)
 
 /** Eine Abrechnung mit dem eigenen Anteil in Euro. [prepaid] ist die Summe der Vorauszahlungen. */
-data class Bill(val from: LocalDate, val to: LocalDate, val items: Map<Post, Item>, val prepaid: Double?, val id: Long = 0) {
+data class Bill(val from: LocalDate, val to: LocalDate, val items: Map<Post, Item>, val prepaid: Double?, val id: Long = 0,
+    /** Kennung und Zeitpunkt der letzten Änderung (ms) für den Abgleich mit dem Konto. */
+    val uid: String = UUID.randomUUID().toString(), val updated: Long = 0) {
     val total get() = items.values.sumOf { it.cost }
     val days get() = ChronoUnit.DAYS.between(from, to) + 1
     /** Positiv heißt Nachzahlung, negativ Guthaben. */
     val due get() = prepaid?.let { total - it }
     val title get() = if (from.dayOfYear == 1 && to == from.withDayOfYear(from.lengthOfYear())) "${from.year}" else "${from.format(de("MM/yy"))} – ${to.format(de("MM/yy"))}"
 
-    fun json(): String = JSONObject().put("from", "$from").put("to", "$to").put("prepaid", prepaid ?: JSONObject.NULL)
-        .put("items", JSONObject().apply { items.forEach { (p, i) -> put(p.name, JSONObject().put("cost", i.cost).put("usage", i.usage ?: JSONObject.NULL)) } }).toString()
+    fun json(): String = data().toString()
+    fun data(): JSONObject = JSONObject().put("from", "$from").put("to", "$to").put("prepaid", prepaid ?: JSONObject.NULL)
+        .put("items", JSONObject().apply { items.forEach { (p, i) -> put(p.name, JSONObject().put("cost", i.cost).put("usage", i.usage ?: JSONObject.NULL)) } })
 
     companion object {
-        fun parse(id: Long, s: String): Bill {
-            val o = JSONObject(s); val i = o.getJSONObject("items")
-            fun JSONObject.num(k: String) = if (isNull(k)) null else getDouble(k)
+        private fun JSONObject.num(k: String) = if (isNull(k)) null else getDouble(k)
+        fun items(i: JSONObject) = Post.entries.filter { i.has(it.name) }.associateWith { p -> i.getJSONObject(p.name).let { Item(it.getDouble("cost"), it.num("usage")) } }
+        fun parse(id: Long, s: String, uid: String, updated: Long): Bill {
+            val o = JSONObject(s)
             return Bill(LocalDate.parse(o.getString("from")), LocalDate.parse(o.getString("to")),
-                Post.entries.filter { i.has(it.name) }.associateWith { p -> i.getJSONObject(p.name).let { Item(it.getDouble("cost"), it.num("usage")) } }, o.num("prepaid"), id)
+                items(o.getJSONObject("items")), o.num("prepaid"), id, uid, updated)
         }
     }
 }

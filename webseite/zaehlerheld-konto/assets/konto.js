@@ -58,7 +58,7 @@
         el('button', { class: 'zhk-btn zhk-ghost', onclick: () => form(b) }, 'Bearbeiten')));
     }
     out.push(actions());
-    out.push(el('p', { class: 'zhk-small' }, 'Der Vergleich hilft beim Einordnen und ersetzt keine Rechtsberatung. ', bills.length > 0 && el('button', { class: 'zhk-text', onclick: wipe }, 'Alle Abrechnungen löschen')));
+    out.push(el('p', { class: 'zhk-small' }, 'Der Vergleich hilft beim Einordnen und ersetzt keine Rechtsberatung. ', el('br'), bills.length > 0 && el('button', { class: 'zhk-text', onclick: wipe }, 'Alle Abrechnungen löschen'), ' ', el('button', { class: 'zhk-text', onclick: leave }, 'Konto löschen')));
     root.replaceChildren(...out);
   }
   const row = (name, sub, value, sub2) => el('div', { class: 'zhk-row' }, el('div', {}, el('span', {}, name), sub && el('small', {}, sub)), el('div', {}, el('strong', {}, value), sub2 && el('small', {}, sub2)));
@@ -140,7 +140,19 @@
         old && el('button', { class: 'zhk-text', type: 'button', onclick: () => confirm(`Abrechnung ${title(old)} löschen?`) && send({ uid: old.uid, updated: Date.now(), deleted: true }, 'Gelöscht.') }, 'Löschen'))));
     add();
   }
-  async function wipe() { if (confirm('Wirklich alle Abrechnungen aus deinem Konto löschen?')) try { set(await api('/bills', 'DELETE')); home('Alle Abrechnungen sind gelöscht.'); } catch (e) { home(e.message); } }
+  async function wipe() { if (confirm('Wirklich alle Abrechnungen löschen? Sie verschwinden auch in der App.')) try { set(await api('/bills', 'DELETE')); home('Alle Abrechnungen sind gelöscht.'); } catch (e) { home(e.message); } }
+
+  function leave() {
+    const pw = el('input', { type: 'password', autocomplete: 'current-password', required: true }), err = el('p', { class: 'zhk-error', role: 'alert' });
+    root.replaceChildren(el('form', { class: 'zhk-card', onsubmit: async e => {
+      e.preventDefault();
+      try {
+        const r = await api('/account', 'DELETE', { password: pw.value });
+        root.replaceChildren(el('p', { class: 'zhk-note', role: 'status' }, r.deleted === 'account' ? 'Dein Konto ist gelöscht.' : 'Deine Zählerheld-Daten sind gelöscht. Dein Kundenkonto bleibt bestehen, weil Einkäufe oder andere Bereiche der Webseite daran hängen. Schreib uns, wenn es auch weg soll.'));
+      } catch (x) { err.textContent = x.message; }
+    } }, el('h3', {}, 'Konto löschen'), el('p', {}, 'Alle Abrechnungen und offene Auslesungen werden endgültig gelöscht. Was in der App auf deinem Handy steht, bleibt dort.'), el('label', {}, 'Zur Sicherheit dein Passwort', pw), err,
+      el('div', { class: 'zhk-buttons' }, el('button', { class: 'zhk-btn' }, 'Endgültig löschen'), el('button', { class: 'zhk-btn zhk-ghost', type: 'button', onclick: () => home() }, 'Abbrechen'))));
+  }
 
   api('/bills').then(s => { set(s); home(); }).catch(e => root.replaceChildren(el('p', { class: 'zhk-error' }, e.message)));
 })();
