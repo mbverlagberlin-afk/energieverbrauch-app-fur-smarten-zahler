@@ -12,7 +12,7 @@ add_action('template_redirect', function () {
 
 add_action('wp_enqueue_scripts', function () {
     $p = get_post(); if (!is_singular() || !$p || !preg_match('/\[(holdir_plus|obi_|obm_)/', $p->post_content)) return;
-    wp_enqueue_style('holdir-plus', plugins_url('plus.css', __FILE__), array(), '1.1.1');
+    wp_enqueue_style('holdir-plus', plugins_url('plus.css', __FILE__), array(), '1.3.0');
 });
 
 // Platzhalter erst ganz am Ende füllen, damit niemand Werbung mitten in die Seite setzt.
@@ -24,14 +24,16 @@ function hdp_single() {
     $immo = (float) ($t['premium']['preis'] ?? 0); return $top && $immo ? array($top, $immo, HDP_QUOTA['plus:top'] * $top + HDP_QUOTA['plus:immo'] * $immo) : null;
 }
 function hdp_euro($x) { return number_format($x, 2, ',', '.') . ' €'; }
-function hdp_buy_url() { return is_user_logged_in() ? add_query_arg('add-to-cart', (int) get_option('hdp_product'), wc_get_checkout_url()) : add_query_arg('hdp', 1, wc_get_page_permalink('myaccount')); }
+/** k: p = Privat, m und y = Unternehmen für einen Monat oder ein Jahr. */
+function hdp_buy_id($k) { return $k === 'm' || $k === 'y' ? hdp_firma_id($k) : (int) get_option('hdp_product'); }
+function hdp_buy_url($k = 'p') { return is_user_logged_in() ? add_query_arg('add-to-cart', hdp_buy_id($k), wc_get_checkout_url()) : add_query_arg('hdp', $k, wc_get_page_permalink('myaccount')); }
 
-// Nach dem Anmelden geht es gleich mit HolDir Plus an der Kasse weiter.
-add_action('template_redirect', function () { if (isset($_GET['hdp']) && !is_user_logged_in() && !headers_sent()) setcookie('hdp_buy', '1', time() + 1800, '/', '', is_ssl(), true); });
+// Nach dem Anmelden geht es gleich mit dem gewählten Paket an der Kasse weiter.
+add_action('template_redirect', function () { if (isset($_GET['hdp']) && in_array($_GET['hdp'], array('p', 'm', 'y'), true) && !is_user_logged_in() && !headers_sent()) setcookie('hdp_buy', $_GET['hdp'], time() + 1800, '/', '', is_ssl(), true); });
 foreach (array('woocommerce_login_redirect', 'woocommerce_registration_redirect') as $h) add_filter($h, function ($to) {
     if (empty($_COOKIE['hdp_buy'])) return $to;
     setcookie('hdp_buy', '', time() - 3600, '/', '', is_ssl(), true);
-    return add_query_arg('add-to-cart', (int) get_option('hdp_product'), wc_get_checkout_url());
+    return add_query_arg('add-to-cart', hdp_buy_id($_COOKIE['hdp_buy']), wc_get_checkout_url());
 }, 99);
 
 // Im Kundenkonto steht der eigene Stand.
@@ -44,33 +46,40 @@ function hdp_page_html() {
     if (!hdp_ready()) return '';
     nocache_headers();
     $uid = get_current_user_id(); $on = hdp_active($uid); $left = $uid ? hdp_left($uid) : array(); $p = wc_get_product((int) get_option('hdp_product')); $sale = $p && $p->get_status() === 'publish'; $sum = hdp_single();
-    $link = function ($path) { $x = get_page_by_path($path); return $x ? get_permalink($x) : ''; };
-    $icon = function ($d) { return '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $d . '</svg>'; };
-    $cta = $on ? '<p class="hdp-on">Dein HolDir Plus läuft bis ' . esc_html(wp_date('d.m.Y', hdp_until($uid))) . '.</p>' : ($sale ? '<a class="hdp-btn" href="' . esc_url(hdp_buy_url()) . '">HolDir Plus holen</a>' : '');
-    $perks = array(
-        array('<circle cx="12" cy="12" r="9"/><path d="M5.7 5.7l12.6 12.6"/>', 'Keine Werbung', 'Auf unserer Webseite und in der App Zählerheld verschwinden die Werbebanner, solange du angemeldet bist.', 'zaehlerheld', 'Zählerheld ansehen'),
-        array('<path d="M12 19V5M6 11l6-6 6 6"/>', '3 Top-Anzeigen', 'Deine Anzeige steht bei HolDirGebraucht ganz oben, auf Wunsch 30 Tage lang.' . ($sum ? ' Einzeln kostet das ' . hdp_euro($sum[0]) . ' je Anzeige.' : ''), 'markt', 'Zu HolDirGebraucht'),
-        array('<path d="M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6"/>', '1 Immobilien-Premium', 'Dein Objekt ist 90 Tage online, hervorgehoben und mit bis zu 8 Fotos.' . ($sum ? ' Einzeln kostet das ' . hdp_euro($sum[1]) . '.' : ''), 'immobilien', 'Zu HolDirImmo'),
-    );
+    $m = wc_get_product(hdp_firma_id('m')); $y = wc_get_product(hdp_firma_id('y')); $one = hdp_firma_single();
+    $link = function ($path) { $x = get_page_by_path($path); return $x && $x->post_status === 'publish' ? get_permalink($x) : ''; };
+    $list = function ($a) { return '<ul><li>' . implode('</li><li>', array_map('esc_html', $a)) . '</li></ul>'; };
     $rows = array(array('Werbung', 'ja', 'keine'), array('Top-Anzeigen bei HolDirGebraucht', '1 im Jahr, 7 Tage', '3 weitere, bis 30 Tage'), array('Premium bei HolDirImmo', '1 Objekt im Jahr', '1 weiteres Objekt'), array('Rundumheld für 1 Windows-PC', 'enthalten', 'enthalten'), array('Nebenkosten auslesen mit Zählerheld', 'enthalten', 'enthalten'), array('Preis', '0 €', hdp_price() . ' im Jahr'));
+    $biz = array(
+        array('Werbebanner', 'Dein Banner erscheint auf unserer Webseite und in der App Zählerheld.'),
+        array('Radio und Streaming', 'Dein Spot läuft im Radioprogramm und im Streaming.'),
+        array('Affiliate Pro', 'Partner bewerben deine Produkte. Mit eigenen Produkten im Partnershop, Tracking und Berichten, ohne Obergrenze bei den Produkten.'),
+        array('Makler Profi', 'Bis zu 50 Immobilien gleichzeitig bei HolDirImmo, alle mit Premium-Platz.'),
+    );
     $faq = array(
-        'Verlängert sich HolDir Plus von selbst?' => 'Nein. Du zahlst einmal, und nach einem Jahr ist Schluss. Du musst nichts kündigen. Wenn du weitermachen möchtest, holst du es neu.',
-        'Wie löse ich eine Top-Anzeige oder Premium ein?' => 'Wähle bei deiner Anzeige oder deinem Objekt wie gewohnt Top-Anzeige oder Premium. An der Kasse steht dann 0,00 €.',
-        'Was passiert, wenn ich mehr brauche?' => 'Dann buchst du einzeln zum normalen Preis dazu.',
-        'Wo sehe ich, was noch frei ist?' => 'Auf dieser Seite und in deinem Kundenkonto, sobald du angemeldet bist.',
-        'Gilt HolDir Plus auch für Makler und Händler?' => 'HolDir Plus ist für Privatkunden gedacht. Für Makler, Händler und Werbekunden gibt es eigene Pakete auf der Seite Abos.',
+        'Verlängert sich das Paket von selbst?' => 'Nein. Du zahlst einmal für die gewählte Laufzeit. Du musst nichts kündigen. Wenn du weitermachen möchtest, holst du es neu.',
+        'Privat: Wie löse ich eine Top-Anzeige oder Premium ein?' => 'Wähle bei deiner Anzeige oder deinem Objekt wie gewohnt Top-Anzeige oder Premium. An der Kasse steht dann 0,00 €. Was noch frei ist, siehst du in deinem Kundenkonto.',
+        'Unternehmen: Wie geht es nach dem Kauf weiter?' => 'Du lädst Banner und Spot in deinem Kundenkonto unter „Meine Werbung“ hoch. Wir prüfen das Material und schalten es frei. Die Laufzeit der Werbung beginnt mit der Freigabe.',
+        'Unternehmen: Brauche ich für Affiliate ein eigenes Konto?' => 'Ja, ein kostenloses Händlerkonto mit derselben E-Mail-Adresse wie bei der Bestellung.',
+        'Ich habe schon ein einzelnes Paket gebucht. Was passiert damit?' => 'Es läuft ganz normal bis zum Ende der bezahlten Zeit weiter.',
     );
     ob_start(); ?>
 <div class="hdp">
-  <section class="hdp-top"><div><h1>HolDir Plus</h1><p>Ein Jahr lang keine Werbung. Dazu stehen deine Anzeigen ganz oben, und dein Immobilien-Angebot fällt auf.</p><?php echo $cta; // phpcs:ignore ?><p class="hdp-small">Einmal zahlen. Endet nach einem Jahr von selbst.</p></div>
-    <div class="hdp-price"><strong><?php echo esc_html(hdp_price()); ?></strong><span>für 1 Jahr, inkl. Umsatzsteuer</span><?php if ($sum) : ?><p>Einzeln gebucht kosten die Top-Anzeigen und Premium zusammen bis zu <?php echo esc_html(hdp_euro($sum[2])); ?>.</p><?php endif; ?></div></section>
+  <section class="hdp-top"><h1>HolDir Plus</h1><p>Alles in einem Paket. Einmal für Privat, einmal für Unternehmen.</p></section>
+  <div class="hdp-two">
+    <section class="hdp-m" id="privat"><h2>Privat</h2><p class="hdp-pr"><strong><?php echo esc_html(hdp_price()); ?></strong> für 1 Jahr</p><?php echo $list(array('Keine Werbung auf der Webseite und in Zählerheld', '3 Top-Anzeigen bei HolDirGebraucht, bis 30 Tage', '1 Immobilien-Premium für 90 Tage', 'Rundumheld für deinen Windows-PC', 'Nebenkosten auslesen mit Zählerheld')); // phpcs:ignore
+      if ($sum) echo '<p class="hdp-small">Top-Anzeigen und Premium kosten einzeln bis zu ' . esc_html(hdp_euro($sum[2])) . '.</p>';
+      if ($on) echo '<p class="hdp-on">Läuft bis ' . esc_html(wp_date('d.m.Y', hdp_until($uid))) . '</p>'; elseif ($sale) echo '<a class="hdp-btn" href="' . esc_url(hdp_buy_url()) . '">Privat holen</a>'; ?></section>
+    <?php if ($m && $y) : ?><section class="hdp-m hdp-dark" id="unternehmen"><h2>Unternehmen</h2><p class="hdp-pr"><strong><?php echo esc_html(hdp_euro((float) $m->get_price())); ?></strong> für 1 Monat</p><p class="hdp-small">oder <?php echo esc_html(hdp_euro((float) $y->get_price())); ?> für 1 Jahr, das sind 12 Monate zum Preis von 10</p><?php echo $list(array('Banner auf der Webseite und in Zählerheld', 'Spot im Radio und im Streaming', 'Affiliate Pro mit Produkten im Partnershop', 'Makler Profi für bis zu 50 Immobilien', 'Statistik im Kundenkonto')); // phpcs:ignore
+      if ($one > (float) $m->get_price()) echo '<p class="hdp-small">Einzeln kostet das ' . esc_html(hdp_euro($one)) . ' im Monat.</p>'; ?><div class="hdp-btns"><a class="hdp-btn" href="<?php echo esc_url(hdp_buy_url('m')); ?>">1 Monat holen</a><a class="hdp-btn hdp-btn2" href="<?php echo esc_url(hdp_buy_url('y')); ?>">1 Jahr holen</a></div></section><?php endif; ?>
+  </div>
+  <p class="hdp-small hdp-c">Preise inkl. gesetzlicher Umsatzsteuer. Du zahlst einmal, jedes Paket endet von selbst.</p>
   <?php if (hdp_test() && $uid) : ?><form method="post" class="hdp-test"><?php wp_nonce_field('hdp_test', '_hdp'); ?><button name="hdp_test" value="1"><?php echo $on ? 'Test: Plus ausschalten' : 'Test: Plus ohne Bezahlung einschalten'; ?></button><small>Diesen Knopf gibt es nur auf der Testkopie.</small></form><?php endif; ?>
   <?php if ($uid) : ?><section class="hdp-box"><h2>Dein Stand</h2><ul><?php foreach (array_merge(array('free:top' => 'Kostenlose Top-Anzeige für 7 Tage', 'free:immo' => 'Kostenloses Immobilien-Premium'), $on ? array('plus:top' => 'Top-Anzeigen aus HolDir Plus', 'plus:immo' => 'Immobilien-Premium aus HolDir Plus') : array()) as $k => $n) echo '<li><span>' . esc_html($n) . '</span><strong>' . esc_html(hdp_times($left[$k])) . '</strong></li>'; ?></ul><p class="hdp-small">Gezählt werden die letzten zwölf Monate.</p></section><?php endif; ?>
-  <section><h2>Das ist drin</h2><div class="hdp-perks"><?php foreach ($perks as $x) echo '<article>' . $icon($x[0]) . '<h3>' . esc_html($x[1]) . '</h3><p>' . esc_html($x[2]) . '</p>' . ($link($x[3]) ? '<a href="' . esc_url($link($x[3])) . '">' . esc_html($x[4]) . '</a>' : '') . '</article>'; // phpcs:ignore ?></div></section>
-  <section><h2>Kostenlos oder mit Plus</h2><table class="hdp-table"><thead><tr><th scope="col">Leistung</th><th scope="col">Kostenlos</th><th scope="col">HolDir Plus</th></tr></thead><tbody><?php foreach ($rows as $r) echo '<tr><th scope="row">' . esc_html($r[0]) . '</th><td>' . esc_html($r[1]) . '</td><td>' . esc_html($r[2]) . '</td></tr>'; ?></tbody></table></section>
-  <section><h2>So kommst du zu Plus</h2><ol class="hdp-steps"><li><strong>Anmelden</strong><span>Mit deinem Kundenkonto. Neu hier? Du legst es dabei an.</span></li><li><strong>Bezahlen</strong><span>Einmal <?php echo esc_html(hdp_price()); ?> an unserer Kasse.</span></li><li><strong>Nutzen</strong><span>Nach der Zahlung ist die Werbung weg, und deine Leistungen sind frei.</span></li></ol></section>
-  <section><h2>Häufige Fragen</h2><div class="hdp-faq"><?php foreach ($faq as $q => $t) echo '<details><summary>' . esc_html($q) . '</summary><p>' . esc_html($t) . '</p></details>'; ?></div></section>
-  <section class="hdp-end"><h2><?php echo $on ? 'Danke, dass du dabei bist' : 'Ein Jahr HolDir Plus für ' . esc_html(hdp_price()); ?></h2><?php echo $cta; // phpcs:ignore ?><p class="hdp-small"><?php if ($link('agb-widerrufsbelehrung')) echo '<a href="' . esc_url($link('agb-widerrufsbelehrung')) . '">AGB und Widerrufsbelehrung</a>'; if ($link('abos')) echo ' <a href="' . esc_url($link('abos')) . '">Alle Abos</a>'; ?></p></section>
+  <section><h2>Privat: kostenlos oder mit Plus</h2><table class="hdp-table"><thead><tr><th scope="col">Leistung</th><th scope="col">Kostenlos</th><th scope="col">Mit Plus</th></tr></thead><tbody><?php foreach ($rows as $r) echo '<tr><th scope="row">' . esc_html($r[0]) . '</th><td>' . esc_html($r[1]) . '</td><td>' . esc_html($r[2]) . '</td></tr>'; ?></tbody></table></section>
+  <section><h2>Unternehmen: das steckt im Paket</h2><div class="hdp-perks"><?php foreach ($biz as $x) echo '<article><h3>' . esc_html($x[0]) . '</h3><p>' . esc_html($x[1]) . '</p></article>'; ?></div></section>
+  <section><h2>Häufige Fragen</h2><div class="hdp-faq"><?php foreach ($faq as $q => $t) echo '<details><summary>' . esc_html($q) . '</summary><p>' . esc_html($t) . '</p></details>'; ?></div>
+  <p class="hdp-small hdp-c"><?php if ($link('agb-widerrufsbelehrung')) echo '<a href="' . esc_url($link('agb-widerrufsbelehrung')) . '">AGB und Widerrufsbelehrung</a>'; if ($link('partner-werden')) echo ' <a href="' . esc_url($link('partner-werden')) . '">Händlerkonto anlegen</a>'; ?></p></section>
 </div><?php
     return preg_replace('/\s*\n\s*/', '', ob_get_clean());
 }
@@ -92,4 +101,4 @@ add_filter('do_shortcode_tag', function ($html, $tag) {
 }, 20, 2);
 
 // Mit dem Menüpunkt HolDir Plus bleibt das Hauptmenü am Computer in einer Zeile.
-add_action('wp_head', function () { echo '<style>@media(min-width:1000px){header nav.primary-menu ul:has(a[href$="/holdir-plus/"]){column-gap:9px!important;row-gap:4px!important}}@media(min-width:1200px){header nav.primary-menu ul:has(a[href$="/holdir-plus/"]) a{font-size:min(1.08vw,13.8px)!important}}</style>'; }, 99);
+add_action('wp_head', function () { echo '<style>@media(min-width:1000px){header nav.primary-menu ul:has(a[href$="/holdir-plus/"]){column-gap:11px!important}}@media(min-width:1200px){header nav.primary-menu ul:has(a[href$="/holdir-plus/"]) a{font-size:min(1.14vw,14.6px)!important}}</style>'; }, 99);
