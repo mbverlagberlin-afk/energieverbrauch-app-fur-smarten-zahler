@@ -37,11 +37,11 @@ private fun amountText(k: Kind, perUnit: Double, base: Double, dynamic: Boolean)
 fun TariffCard(s: Settings, onPick: (Kind) -> Unit) {
     val c = LocalPalette.current; val today = LocalDate.now()
     CardBox {
-        Text("Deine Tarife", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text("Deine Tarife", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Kind.entries.forEach { k ->
             val t = s.tariff(k); val dynamic = k == Kind.STROM && s.dynamicSince != null; val p = s.price(k, today)
             Row(Modifier.fillMaxWidth().clickable { onPick(k) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(k.icon), null, Modifier.size(22.dp), tint = c.of(k))
+                KindTile(k)
                 Column(Modifier.padding(start = 12.dp).weight(1f)) {
                     Text(k.title, fontWeight = FontWeight.SemiBold)
                     Text(t?.title ?: if (dynamic) "Eigener dynamischer Tarif" else if (p.perUnit > 0) "Eigener Preis" else "Tarif auswählen oder Preis eintragen", color = c.ink2, fontSize = 14.sp)

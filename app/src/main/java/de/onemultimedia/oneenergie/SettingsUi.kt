@@ -73,7 +73,7 @@ fun SettingsScreen() {
         val (connections, meters) = data ?: return@Column
         val s = Settings(ctx)
         CardBox {
-            Text("Smarte Zähler", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            Text("Smarte Zähler", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             connections.forEach { con ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -105,10 +105,10 @@ fun SettingsScreen() {
         if (meters.any { it.kind == Kind.STROM }) Exchange(s)
         val manual = meters.filter { it.manual }
         if (manual.isNotEmpty()) CardBox {
-            Text("Von Hand abgelesene Zähler", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            Text("Von Hand abgelesene Zähler", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             manual.forEach { m ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(painterResource(m.kind.icon), null, Modifier.size(20.dp), tint = c.of(m.kind))
+                    KindTile(m.kind)
                     Text("${m.name} (${m.unit})", Modifier.padding(start = 12.dp).weight(1f))
                     IconButton({ deleting = "„${m.name}“ mit allen Ablesungen löschen?" to { Db.get(ctx).deleteMeter(m.id) } }) { Icon(painterResource(R.drawable.i_delete), "Zähler löschen", tint = c.ink2) }
                 }
@@ -135,7 +135,7 @@ private fun Exchange(s: Settings) {
     val dynamic = s.dynamicSince
     var show by remember { mutableStateOf(s.boerse) }
     CardBox {
-        Text("Börsenstrompreis", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text("Börsenstrompreis", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         // Ein dynamischer Tarif lässt sich ohne Börsenpreis nicht berechnen.
         if (dynamic == null) Toggle("Börsenpreis anzeigen", show) { show = it; s.boerse = it; if (it) Sync.now(ctx) else Sync.refreshWidgets(ctx) }
         Text(if (dynamic != null) "Kosten rechnet die App ab ${dynamic.format(de("d. MMMM yyyy"))} mit dem Börsenpreis, davor mit deinem festen Preis."
@@ -247,7 +247,7 @@ fun UpdateCard() {
     val busy by Updater.busy.collectAsState()
     CardBox {
         val u = update
-        Text(if (u != null) "Version ${u.version} ist da" else "Zählerheld ${BuildConfig.VERSION_NAME}", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text(if (u != null) "Version ${u.version} ist da" else "Zählerheld ${BuildConfig.VERSION_NAME}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         status?.let { Text(it, color = c.ink2, fontSize = 14.sp) }
         if (u != null) Button({ Updater.start(ctx, u) }, enabled = !busy) { Text("Aktualisieren") }
         else OutlinedButton({ Updater.search(ctx, manual = true) }, enabled = !busy) { Text("Nach Updates suchen") }

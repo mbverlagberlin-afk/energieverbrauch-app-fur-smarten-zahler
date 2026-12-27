@@ -66,6 +66,10 @@ class ScreenTest {
     @Test fun jetztKarte() {
         seed(); rule.setContent { AppTheme(false) { Root() } }
         await("18.452,731 kWh"); await("Börsenpreis jetzt"); await("Verbrauch jetzt"); await("Am günstigsten")
+        // Ein Tipp wählt die Stunde in allen Zeilen: Verbrauch und Preis stehen zusammen da
+        rule.onNodeWithContentDescription("Diagramm Strom").performScrollTo().performTouchInput { click(androidx.compose.ui.geometry.Offset(width * .02f, height / 2f)) }
+        await("0–1 Uhr"); await("ct/kWh, "); rule.onNodeWithText("Verbrauch und Kosten").performScrollTo(); shot("18_tag_auswahl")
+        rule.onNodeWithText("Auswahl aufheben").performScrollTo().performClick(); await("Balken antippen")
         rule.onNodeWithText("Dynamischen Tarif eintragen", substring = true).performScrollTo().performClick(); await("Smarte Zähler")
         rule.onNodeWithText("Deine Tarife").performScrollTo(); shot("10_tarife")
         rule.onNode(hasText("Strom") and hasText("Eigener Preis")).performScrollTo().performClick(); await("Strom: Tarif"); shot("12_strom_tarif")
@@ -95,8 +99,8 @@ class ScreenTest {
 
     @Test fun hell() {
         seed(); rule.setContent { AppTheme(false) { Root() } }
-        await("Jetzt 342 W"); shot("1_tag")
-        rule.onNodeWithText("Monat").performClick(); await("Zusammen"); Thread.sleep(300); shot("2_monat")
+        await("342 W"); shot("1_tag")
+        rule.onNodeWithText("Monat").performClick(); await("Vormonat"); Thread.sleep(300); shot("2_monat")
         rule.onNodeWithText("Vergleiche den Betrag", substring = true).performScrollTo(); shot("17_prognose")
         rule.onNode(hasText("Strom") and hasClickAction()).performScrollTo().performClick(); await("Balken antippen"); shot("3_strom_monat")
         rule.onNodeWithText("Jahr").performClick(); await("Januar"); shot("4_strom_jahr")
@@ -112,7 +116,7 @@ class ScreenTest {
 
     @Test fun dunkel() {
         seed(); rule.setContent { AppTheme(true) { Root() } }
-        await("Jetzt 342 W"); rule.onNodeWithText("Woche").performClick(); await("KW"); Thread.sleep(300); shot("8_dunkel_woche")
+        await("342 W"); rule.onNodeWithText("Woche").performClick(); await("KW"); Thread.sleep(300); shot("8_dunkel_woche")
         rule.onNode(hasText("Wasser") and hasClickAction()).performScrollTo().performClick(); await("Balken antippen"); shot("9_dunkel_wasser")
     }
 

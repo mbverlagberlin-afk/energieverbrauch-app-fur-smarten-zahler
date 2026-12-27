@@ -26,7 +26,7 @@ class Now(
     val used: Double?, val usual: Double?, val until: Int,
     val watt: Double?, val wattText: String?, val perHour: Double?, val stands: List<Stand>, val noStand: String?,
     val price: Double?, val priceLevel: Level?, val dynamic: Boolean,
-    val today: List<PriceHour>, val tip: String?, val error: String?
+    val tip: String?, val error: String?
 )
 
 /** Verbrauch bis zur letzten vollen Stunde und das eigene Mittel für genau dieselben Stunden. */
@@ -36,6 +36,13 @@ private fun Long.hour() = Instant.ofEpochSecond(this).atZone(zone).hour
 private fun Map<Long, Double>.byHour() = entries.groupBy { it.key.hour() }.mapValues { (_, e) -> e.sumOf { it.value } }
 
 object NowCalc {
+    /** Preise eines Tages je Stunde, mit dynamischem Tarif als Endpreis. */
+    fun prices(ctx: Context, day: LocalDate, sec: Long = System.currentTimeMillis() / 1000): List<PriceHour> {
+        val s = Settings(ctx); if (!s.boerse) return emptyList()
+        val h = hourly(Db.get(ctx).prices(day.startSec(), day.plusDays(1).startSec()))
+        return h.toSortedMap().map { (t, v) -> PriceHour(t.hour(), if (s.isDynamic(day)) s.endPrice(v, day) else v, priceLevel(v, h.values), sec >= t && sec < t + 3600) }
+    }
+
     /** Vergleicht mit den letzten [span] Tagen. Unter drei vollständigen Tagen gibt es kein ehrliches „üblich“. */
     fun pace(db: Db, meters: List<Meter>, now: LocalDateTime, span: Long = 28): Pace? {
         val today = now.toLocalDate()
@@ -97,7 +104,6 @@ object NowCalc {
             level, title, reason, pace?.used, pace?.usual, pace?.until ?: 0, watt, watt?.let { wattText(ctx, it, meters) } ?: "keine Angabe".takeIf { meters.any { s.liveSilent(it.id) } }, if (watt != null && rate != null) watt / 1000 * rate else null,
             stands, "Tibber liefert keinen Zählerstand.".takeIf { stands.isEmpty() && db.connections().any { c -> c.provider == Provider.TIBBER && meters.any { it.connectionId == c.id } } },
             price, pl, dynamic,
-            hours.toSortedMap().map { (t, v) -> PriceHour(t.hour(), shown(v), priceLevel(v, hours.values), sec >= t && sec < t + 3600) },
             tip(slots, sec, today) { v, d -> shown(v, d) }, s.boerseError.takeIf { s.boerse && slot == null }
         )
     }

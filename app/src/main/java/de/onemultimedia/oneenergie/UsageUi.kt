@@ -44,7 +44,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -65,7 +64,10 @@ import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-private class Usage(val kinds: List<Summary>, val watt: String?, val empty: Boolean, val errors: List<String>, val now: Now?, val stands: Map<Kind, List<Stand>>, val outlook: List<Outlook>)
+private class Usage(
+    val kinds: List<Summary>, val empty: Boolean, val errors: List<String>, val now: Now?, val stands: Map<Kind, List<Stand>>,
+    val outlook: List<Outlook>, val prices: List<PriceHour>
+)
 
 /** Lädt neu, sobald sich etwas in der Datenbank ändert. */
 @Composable
@@ -85,11 +87,10 @@ fun UsageScreen(
     val data = loaded(period, anchor) { x ->
         val db = Db.get(x); val meters = db.meters(); val s = Settings(x)
         Usage(
-            Kind.entries.map { Stats.summary(x, it, period, anchor) }, meters.filter { it.kind == Kind.STROM }.let { e -> liveWatt(x, e)?.let { wattText(x, it, e) } }, meters.isEmpty(),
+            Kind.entries.map { Stats.summary(x, it, period, anchor) }, meters.isEmpty(),
             db.connections().mapNotNull { con -> s.error(con.id)?.let { "${con.provider.title}: $it" } }, NowCalc.load(x),
-            // Beim Strom steht er schon oben in der Karte.
-            listOf(Kind.HEIZUNG, Kind.WASSER).associateWith { k -> stands(x, meters.filter { it.kind == k }) },
-            Kind.entries.mapNotNull { Stats.outlook(x, it) }
+            Kind.entries.associateWith { k -> stands(x, meters.filter { it.kind == k }) }, Kind.entries.mapNotNull { Stats.outlook(x, it) },
+            if (period == Period.TAG && meters.any { it.kind == Kind.STROM }) NowCalc.prices(x, anchor) else emptyList()
         )
     }
     val today = LocalDate.now()
@@ -105,7 +106,7 @@ fun UsageScreen(
         val update by Updater.available.collectAsState()
         if (update != null) UpdateCard()
         if (data?.empty == true) { Welcome(onTab); return@Column }
-        if (detail == null || detail == Kind.STROM) data?.now?.let { NowCard(it) { onTab(2) } }
+        if (detail == null) data?.now?.let { NowCard(it) { onTab(2) } }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             Period.entries.forEachIndexed { i, p ->
                 SegmentedButton(p == period, { onPeriod(p) }, SegmentedButtonDefaults.itemShape(i, Period.entries.size), icon = {}) { Text(p.title) }
@@ -120,10 +121,9 @@ fun UsageScreen(
         data?.errors?.forEach { Text(it, color = c.error, fontSize = 14.sp) }
         if (data != null) {
             if (detail == null) {
-                val costs = data.kinds.mapNotNull { it.cost }
-                if (costs.size > 1) Text("Zusammen ${euro(costs.sum())}", color = c.ink2)
-                data.kinds.forEach { KindCard(it, period, data.stands[it.kind].orEmpty(), data.watt.takeIf { _ -> it.kind == Kind.STROM && period.range(anchor).second >= today }, onClick = { onDetail(it.kind) }) { onTab(if (it.kind == Kind.STROM) 2 else 1) } }
-            } else Detail(data.kinds.first { it.kind == detail }, period, data.stands[detail].orEmpty())
+                Combined(data.kinds, period, data.prices)
+                KindList(data.kinds, period, data.stands, onDetail) { onTab(if (it == Kind.STROM) 2 else 1) }
+            } else Detail(data.kinds.first { it.kind == detail }, period, data.stands[detail].orEmpty(), data.prices.takeIf { detail == Kind.STROM }.orEmpty())
             data.outlook.filter { detail == null || it.kind == detail }.takeIf { it.isNotEmpty() }?.let { OutlookCard(it) }
         }
         Spacer(Modifier.height(12.dp))
@@ -138,8 +138,8 @@ private fun OutlookCard(list: List<Outlook>) {
         Text("Prognose für 12 Monate", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         list.forEach { o ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(o.kind.icon), null, Modifier.size(22.dp), tint = c.of(o.kind))
-                Column(Modifier.padding(start = 10.dp).weight(1f)) {
+                KindTile(o.kind)
+                Column(Modifier.padding(start = 12.dp).weight(1f)) {
                     Text(o.kind.title, fontWeight = FontWeight.SemiBold)
                     Text(o.basis, color = c.ink2, fontSize = 13.sp)
                 }
@@ -156,12 +156,160 @@ private fun OutlookCard(list: List<Outlook>) {
 @Composable
 private fun Welcome(onTab: (Int) -> Unit) {
     val c = LocalPalette.current
-    Column(Modifier.fillMaxWidth().padding(top = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Kind.entries.forEach { Icon(painterResource(it.icon), null, Modifier.size(36.dp), tint = c.of(it)) } }
-        Text("Womit möchtest du anfangen?", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text("Verbinde deinen smarten Stromzähler, dann holt die App deinen Verbrauch selbst ab. Heizung und Wasser kannst du abtippen oder fotografieren.", color = c.ink2)
-        Button({ onTab(2) }, Modifier.fillMaxWidth()) { Text("Stromzähler verbinden") }
-        OutlinedButton({ onTab(1) }, Modifier.fillMaxWidth()) { Text("Zähler von Hand ablesen") }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.hero).padding(24.dp), Arrangement.spacedBy(12.dp)) {
+        Text("Womit möchtest du anfangen?", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text("Strom, Heizung und Wasser in einer App. Mit Kosten, Prognose und Widgets für den Startbildschirm.", color = Color(0xFFA9C4BD))
+    }
+    CardBox {
+        listOf(
+            Triple(Kind.STROM, "Strom automatisch", "Verbinde deinen smarten Zähler, zum Beispiel über Inexogy, Tibber oder Powerfox."),
+            Triple(Kind.HEIZUNG, "Heizung ablesen", "Zählerstand fotografieren oder eintippen, die App rechnet den Verbrauch aus."),
+            Triple(Kind.WASSER, "Wasser im Blick", "Sieh früh, wenn mehr läuft als sonst.")
+        ).forEach { (k, t, d) ->
+            Row(Modifier.padding(vertical = 4.dp)) {
+                KindTile(k)
+                Column(Modifier.padding(start = 12.dp)) { Text(t, fontWeight = FontWeight.SemiBold); Text(d, color = c.ink2, fontSize = 14.sp) }
+            }
+        }
+    }
+    Button({ onTab(2) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Stromzähler verbinden") }
+    OutlinedButton({ onTab(1) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Zähler von Hand ablesen") }
+}
+
+@Composable
+fun KindTile(k: Kind) {
+    val col = LocalPalette.current.of(k)
+    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(col.copy(alpha = .14f)), Alignment.Center) { Icon(painterResource(k.icon), null, Modifier.size(22.dp), tint = col) }
+}
+
+private fun changeText(s: Summary, period: Period): String? {
+    val pc = (abs(s.change ?: return s.hint) * 100).roundToInt()
+    val t = if (pc == 0) "Wie im ${period.previousName}" else "${if (s.change > 0) "▲" else "▼"} $pc % zum ${period.previousName}"
+    return t.replace("im Vorwoche", "in der Vorwoche").replace("im Vortag", "am Vortag").replace("zum Vorwoche", "zur Vorwoche")
+}
+
+/** Eine Zeile im gemeinsamen Diagramm. Alle Zeilen teilen sich Zeitachse und Auswahl, jede hat ihre eigene Einheit. */
+private class Panel(val name: String, val icon: Int?, val total: String, val values: List<Double?>, val colors: List<Color>, val show: (Double) -> String)
+
+@Composable
+private fun kindPanel(s: Summary): Panel? {
+    if (s.bars.none { it.value != null }) return null
+    val c = LocalPalette.current
+    val litre = s.kind == Kind.WASSER && s.bars.maxOf { it.value ?: 0.0 } < 1.0
+    val (v, u) = s.total?.let { amount(s.kind, it) } ?: ("–" to s.kind.unit)
+    return Panel(s.kind.title, s.kind.icon, "$v $u", s.bars.map { it.value }, List(s.bars.size) { c.of(s.kind) }) { if (litre) "${num(it * 1000, 0)} Liter" else "${num(it)} ${s.kind.unit}" }
+}
+
+@Composable
+private fun pricePanel(p: List<PriceHour>): Panel? {
+    if (p.size < 2) return null
+    val c = LocalPalette.current; val by = p.associateBy { it.hour }
+    val dynamic = Settings(LocalContext.current).isDynamic(LocalDate.now())
+    return Panel(if (dynamic) "Dein Strompreis" else "Börsenpreis", R.drawable.i_bolt, "Ø ${cent(p.map { it.eur }.average())}/kWh",
+        (0..23).map { by[it]?.eur }, (0..23).map { by[it]?.let { h -> c.of(h.level) } ?: c.track }) { v -> "${cent(v)}/kWh" + (p.firstOrNull { it.eur == v }?.let { ", ${it.level.word}" } ?: "") }
+}
+
+/** Strom, Heizung und Wasser in einem Diagramm. Kilowattstunden und Kubikmeter passen nicht auf eine Achse, deshalb liegen sie genau untereinander. */
+@Composable
+private fun Combined(kinds: List<Summary>, period: Period, prices: List<PriceHour>) {
+    val c = LocalPalette.current
+    val panels = kinds.flatMap { listOfNotNull(kindPanel(it), if (it.kind == Kind.STROM) pricePanel(prices) else null) }
+    if (panels.isEmpty()) return
+    CardBox {
+        Panels(panels, kinds.firstOrNull { k -> k.bars.isNotEmpty() }?.bars?.map { it.label to it.long } ?: hourLabels, prices.firstOrNull { it.current }?.hour, 56.dp, "Verlauf", period)
+        val missing = kinds.filter { it.hasMeter && it.total != null && it.bars.none { b -> b.value != null } }
+        if (missing.isNotEmpty()) Text("${missing.joinToString(" und ") { it.kind.title }}: Stundenwerte liefert nur ein smarter Zähler, ab „Woche“ siehst du den Verlauf.", color = c.ink2, fontSize = 13.sp)
+    }
+}
+
+private val hourLabels = (0..23).map { (if (it % 6 == 0) "$it" else "") to "$it–${it + 1} Uhr" }
+
+@Composable
+private fun Panels(panels: List<Panel>, labels: List<Pair<String, String>>, current: Int?, height: androidx.compose.ui.unit.Dp, title: String, period: Period, axis: Boolean = false) {
+    val c = LocalPalette.current
+    var selected by remember(period, labels) { mutableStateOf<Int?>(null) }
+    val tm = rememberTextMeasurer(); val style = TextStyle(color = c.ink2, fontSize = 11.sp)
+    Row(Modifier.fillMaxWidth()) {
+        Text(selected?.let { labels[it].second } ?: title, Modifier.alignByBaseline().weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(if (selected == null) "Balken antippen" else "Auswahl aufheben", Modifier.alignByBaseline().clickable(enabled = selected != null) { selected = null }, color = c.ink2, fontSize = 13.sp)
+    }
+    panels.forEachIndexed { n, p ->
+        val last = n == panels.lastIndex; val x0dp = if (axis) 36.dp else 0.dp
+        val hi = maxOf(p.values.maxOf { it ?: 0.0 }, 0.0); val lo = minOf(p.values.minOf { it ?: 0.0 }, 0.0)
+        // Liter statt Kubikmeter auch an der Achse
+        val litre = p.show(0.0).endsWith("Liter"); val f = if (litre) 1000.0 else if (p.show(0.0).contains("ct")) 100.0 else 1.0
+        val t = ticks(hi * f); val top = if (axis) t.last() / f else hi; val span = (top - lo).coerceAtLeast(1e-9)
+        Column {
+            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(p.colors.distinct().singleOrNull() ?: c.ink2))
+                Text(if (axis && litre) "${p.name} in Liter" else p.name, Modifier.padding(start = 8.dp).weight(1f), color = c.ink2, fontSize = 13.sp)
+                Text(selected?.let { i -> p.values[i]?.let(p.show) ?: "keine Daten" } ?: p.total, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Canvas(
+                Modifier.fillMaxWidth().height(height + if (last) 18.dp else 0.dp)
+                    .semantics { contentDescription = "Diagramm ${p.name}" }
+                    .pointerInput(labels) {
+                        detectTapGestures { o ->
+                            val x0 = x0dp.toPx(); val i = floor((o.x - x0) / ((size.width - x0) / labels.size)).toInt()
+                            selected = i.takeIf { it in labels.indices && it != selected }
+                        }
+                    }
+            ) {
+                val x0 = x0dp.toPx(); val h = height.toPx(); val w = size.width - x0; val slot = w / labels.size
+                val y = { v: Double -> ((top - v) / span * h).toFloat() }
+                if (axis) t.forEach { v ->
+                    val yy = y(v / f); drawLine(c.line, Offset(x0, yy), Offset(size.width, yy), 1.dp.toPx())
+                    val l = tm.measure(num(v, if (t[1] % 1.0 == 0.0) 0 else if (t[1] * 10 % 1.0 < 1e-9) 1 else 2), style)
+                    drawText(l, topLeft = Offset(x0 - 6.dp.toPx() - l.size.width, (yy - l.size.height / 2).coerceAtLeast(-6.dp.toPx())))
+                } else drawLine(c.line, Offset(x0, y(0.0)), Offset(size.width, y(0.0)), 1.dp.toPx())
+                val bw = minOf(slot - 2.dp.toPx(), 24.dp.toPx()).coerceAtLeast(2f)
+                p.values.forEachIndexed { i, v ->
+                    if (v == null) return@forEachIndexed
+                    val a = y(v); val z = y(0.0); val bh = maxOf(abs(a - z), 2.dp.toPx()); val yt = if (v >= 0) z - bh else z
+                    val cr = CornerRadius(minOf(3.dp.toPx(), bh, bw / 2)); val x = x0 + i * slot + (slot - bw) / 2; val box = Rect(x, yt, x + bw, yt + bh)
+                    val path = Path().apply { addRoundRect(if (v >= 0) RoundRect(box, topLeft = cr, topRight = cr) else RoundRect(box, bottomLeft = cr, bottomRight = cr)) }
+                    drawPath(path, p.colors[i], alpha = if (selected == null || selected == i) 1f else .3f)
+                }
+                if (last) labels.forEachIndexed { i, (l, _) ->
+                    if (i == current) drawRect(c.ink, Offset(x0 + i * slot, h + 1.dp.toPx()), androidx.compose.ui.geometry.Size(slot, 2.dp.toPx()))
+                    if (l.isNotEmpty()) {
+                        val m = tm.measure(l, style)
+                        drawText(m, topLeft = Offset((x0 + (i + .5f) * slot - m.size.width / 2).coerceIn(0f, size.width - m.size.width), h + 5.dp.toPx()))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Alle drei Bereiche in einer Liste, darüber die Summe. */
+@Composable
+private fun KindList(kinds: List<Summary>, period: Period, stands: Map<Kind, List<Stand>>, onDetail: (Kind) -> Unit, onSetup: (Kind) -> Unit) {
+    val c = LocalPalette.current; val costs = kinds.mapNotNull { it.cost }
+    CardBox {
+        Row(Modifier.fillMaxWidth()) {
+            Text("Verbrauch und Kosten", Modifier.alignByBaseline().weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            if (costs.size > 1) Text(euro(costs.sum()), Modifier.alignByBaseline(), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+        kinds.forEachIndexed { i, s ->
+            if (i > 0) HorizontalDivider(color = c.line)
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { if (s.hasMeter) onDetail(s.kind) else onSetup(s.kind) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                KindTile(s.kind)
+                Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
+                    Text(s.kind.title, fontWeight = FontWeight.SemiBold)
+                    val sub = if (!s.hasMeter) (if (s.kind == Kind.STROM) "Zähler verbinden" else "Zähler einrichten") else changeText(s, period)
+                    sub?.let { Text(it, color = c.ink2, fontSize = 13.sp) }
+                    // Beim Strom steht er schon in der Kopfkarte.
+                    if (s.kind != Kind.STROM) stands[s.kind].orEmpty().forEach { Text("Stand ${num(it.value, 3)} ${it.unit}", color = c.ink2, fontSize = 13.sp) }
+                }
+                if (s.hasMeter) Column(horizontalAlignment = Alignment.End) {
+                    val (v, u) = s.total?.let { amount(s.kind, it) } ?: ("–" to s.kind.unit)
+                    Row { Text(v, Modifier.alignByBaseline(), fontSize = 18.sp, fontWeight = FontWeight.Bold); Text(" $u", Modifier.alignByBaseline(), color = c.ink2, fontSize = 13.sp) }
+                    s.cost?.let { Text(euro(it), color = c.ink2, fontSize = 14.sp) }
+                }
+                Icon(painterResource(R.drawable.i_chevron_right), null, Modifier.padding(start = 4.dp).size(20.dp), tint = c.ink2)
+            }
+        }
     }
 }
 
@@ -174,47 +322,7 @@ private fun Figures(s: Summary, period: Period) {
         Text(" $u", color = c.ink2, modifier = Modifier.padding(bottom = 5.dp).weight(1f))
         s.cost?.let { Text(euro(it), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 5.dp)) }
     }
-    val change = s.change?.let {
-        val pc = (abs(it) * 100).roundToInt()
-        if (pc == 0) "Etwa so viel wie im ${period.previousName}" else "${if (it > 0) "▲" else "▼"} $pc % ${if (it > 0) "mehr" else "weniger"} als im ${period.previousName}"
-    }
-    (change?.replace("im Vorwoche", "in der Vorwoche")?.replace("im Vortag", "am Vortag") ?: s.hint)?.let { Text(it, color = c.ink2, fontSize = 14.sp) }
-}
-
-@Composable
-private fun KindCard(s: Summary, period: Period, stands: List<Stand>, watt: String?, onClick: () -> Unit, onSetup: () -> Unit) {
-    val c = LocalPalette.current
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.card).clickable(onClick = if (s.hasMeter) onClick else onSetup).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(s.kind.icon), null, Modifier.size(22.dp), tint = c.of(s.kind))
-            Text(s.kind.title, Modifier.padding(start = 6.dp).weight(1f), fontWeight = FontWeight.SemiBold)
-            watt?.let { Text("Jetzt $it", color = c.ink2, fontSize = 14.sp) }
-            Icon(painterResource(R.drawable.i_chevron_right), null, tint = c.ink2)
-        }
-        if (!s.hasMeter) { Text(if (s.kind == Kind.STROM) "Zähler verbinden" else "Zähler einrichten", color = c.ink2); return@Column }
-        Figures(s, period)
-        StandLines(stands)
-        if (s.bars.any { it.value != null }) {
-            Spacer(Modifier.height(6.dp))
-            Canvas(Modifier.fillMaxWidth().height(44.dp)) { drawBars(s.bars, s.bars.maxOf { it.value ?: 0.0 }, 0f, size.width, size.height, c.of(s.kind), c.track, null) }
-        }
-    }
-}
-
-private fun DrawScope.drawBars(bars: List<Bar>, max: Double, x0: Float, w: Float, h: Float, color: Color, empty: Color, selected: Int?) {
-    val slot = w / bars.size
-    val bw = minOf(slot - 2.dp.toPx(), 24.dp.toPx()).coerceAtLeast(2f)
-    bars.forEachIndexed { i, b ->
-        val v = b.value
-        val bh = if (v == null) 2.dp.toPx() else maxOf((v / max.coerceAtLeast(1e-9) * h).toFloat(), 2.dp.toPx())
-        val r = CornerRadius(minOf(4.dp.toPx(), bh, bw / 2))
-        val l = x0 + i * slot + (slot - bw) / 2
-        val path = Path().apply { addRoundRect(RoundRect(Rect(l, h - bh, l + bw, h), topLeft = r, topRight = r)) }
-        drawPath(path, if (v == null) empty else color, alpha = if (selected == null || selected == i) 1f else .4f)
-    }
+    changeText(s, period)?.let { Text(it, color = c.ink2, fontSize = 14.sp) }
 }
 
 /** Runde Achsenteilung mit zwei bis vier Schritten. */
@@ -227,63 +335,20 @@ internal fun ticks(max: Double): List<Double> {
 }
 
 @Composable
-private fun Detail(s: Summary, period: Period, stands: List<Stand>) {
+private fun Detail(s: Summary, period: Period, stands: List<Stand>, prices: List<PriceHour>) {
     val c = LocalPalette.current
-    var selected by remember(s) { mutableStateOf<Int?>(null) }
-    val max = s.bars.maxOfOrNull { it.value ?: 0.0 } ?: 0.0
-    // Ein Diagramm, eine Einheit: Liter nur, wenn alle Balken unter 1 m³ liegen.
-    val litre = s.kind == Kind.WASSER && max < 1.0
-    val f = if (litre) 1000.0 else 1.0
-    val unit = if (litre) "Liter" else s.kind.unit
-    fun show(v: Double) = "${num(v * f, if (litre) 0 else 2)} $unit"
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Figures(s, period)
-        StandLines(stands)
-        if (s.bars.none { it.value != null }) {
-            if (s.total != null) Text("Ein Stundenverlauf ist für diesen Tag nicht verfügbar. Der Wert ist das Tagesmittel zwischen zwei Ablesungen oder kommt so vom Anbieter.", color = c.ink2, fontSize = 14.sp)
-            return@Column
-        }
-        Spacer(Modifier.height(8.dp))
-        val b = selected?.let { s.bars[it] }
-        Text(b?.let { "${it.long}: ${it.value?.let(::show) ?: "keine Daten"}" } ?: "Angaben in $unit · Balken antippen", fontSize = 14.sp, color = if (b == null) c.ink2 else c.ink)
-        val tm = rememberTextMeasurer()
-        val style = TextStyle(color = c.ink2, fontSize = 11.sp)
-        val t = ticks(max * f)
-        Canvas(
-            Modifier.fillMaxWidth().height(220.dp)
-                .semantics { contentDescription = "Diagramm ${s.kind.title}, alle Werte stehen in der Tabelle darunter" }
-                .pointerInput(s) {
-                    detectTapGestures { o ->
-                        val x0 = 40.dp.toPx(); val i = ((o.x - x0) / ((size.width - x0) / s.bars.size)).toInt()
-                        selected = if (o.x < x0 || i !in s.bars.indices || i == selected) null else i
-                    }
-                }
-        ) {
-            val x0 = 40.dp.toPx(); val h = size.height - 22.dp.toPx(); val top = 8.dp.toPx(); val ph = h - top
-            val dec = if (t[1] % 1.0 == 0.0) 0 else if (t[1] * 10 % 1.0 < 1e-9) 1 else 2
-            t.forEach { v ->
-                val y = h - (v / t.last() * ph).toFloat()
-                drawLine(c.line, Offset(x0, y), Offset(size.width, y), 1.dp.toPx())
-                val l = tm.measure(num(v, dec), style)
-                drawText(l, topLeft = Offset(x0 - 6.dp.toPx() - l.size.width, y - l.size.height / 2))
-            }
-            val w = size.width - x0
-            drawContext.transform.translate(0f, top)
-            drawBars(s.bars, t.last() / f, x0, w, ph, c.of(s.kind), c.track, selected)
-            drawContext.transform.translate(0f, -top)
-            s.bars.forEachIndexed { i, bar ->
-                if (bar.label.isNotEmpty()) {
-                    val l = tm.measure(bar.label, style); val cx = x0 + (i + .5f) * w / s.bars.size
-                    drawText(l, topLeft = Offset((cx - l.size.width / 2).coerceAtMost(size.width - l.size.width), h + 5.dp.toPx()))
-                }
-            }
-        }
-    }
+    val litre = s.kind == Kind.WASSER && (s.bars.maxOfOrNull { it.value ?: 0.0 } ?: 0.0) < 1.0
+    fun show(v: Double) = if (litre) "${num(v * 1000, 0)} Liter" else "${num(v, 2)} ${s.kind.unit}"
+    CardBox { Column { Figures(s, period) }; StandLines(stands) }
+    val panels = listOfNotNull(kindPanel(s), pricePanel(prices))
+    if (panels.isNotEmpty()) CardBox { Panels(panels, s.bars.map { it.label to it.long }.ifEmpty { hourLabels }, prices.firstOrNull { it.current }?.hour, if (panels.size > 1) 120.dp else 190.dp, "Verlauf", period, axis = true) }
+    if (s.total != null && s.bars.none { it.value != null }) Text("Ein Stundenverlauf ist für diesen Tag nicht verfügbar. Der Wert ist das Tagesmittel zwischen zwei Ablesungen oder kommt so vom Anbieter.", color = c.ink2, fontSize = 14.sp)
     val rows = s.bars.filter { it.value != null }
-    if (rows.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.card).padding(horizontal = 16.dp, vertical = 8.dp)) {
+    if (rows.isNotEmpty()) CardBox {
+        Text("Einzelwerte", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         rows.asReversed().forEachIndexed { i, b ->
             if (i > 0) HorizontalDivider(color = c.line)
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { Text(b.long, Modifier.weight(1f)); Text(show(b.value!!), fontWeight = FontWeight.SemiBold) }
+            Row(Modifier.fillMaxWidth()) { Text(b.long, Modifier.weight(1f)); Text(show(b.value!!), fontWeight = FontWeight.SemiBold) }
         }
     }
 }

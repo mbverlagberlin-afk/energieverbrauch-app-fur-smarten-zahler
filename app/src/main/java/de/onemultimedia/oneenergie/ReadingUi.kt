@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -58,7 +59,7 @@ import java.time.ZoneOffset
 
 @Composable
 fun CardBox(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) =
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(LocalPalette.current.card).padding(16.dp), Arrangement.spacedBy(10.dp), content = content)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(LocalPalette.current.card).border(1.dp, LocalPalette.current.line, RoundedCornerShape(20.dp)).padding(16.dp), Arrangement.spacedBy(12.dp), content = content)
 
 @Composable
 fun Title(t: String) = Text(t, Modifier.padding(vertical = 13.dp), fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -114,6 +115,7 @@ private fun ReadingForm(meter: Meter) {
     var swapped by rememberSaveable { mutableStateOf(false) }
     var choices by remember { mutableStateOf(emptyList<Double>()) }
     var camera by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<CounterReading?>(null) }
     val date = LocalDate.parse(day)
     // Heute mit Uhrzeit, frühere Tage mittags.
     val ts = if (date == LocalDate.now()) System.currentTimeMillis() / 1000 else date.atTime(12, 0).atZone(zone).toEpochSecond()
@@ -165,17 +167,22 @@ private fun ReadingForm(meter: Meter) {
         }, Modifier.fillMaxWidth(), enabled = value != null && !higher && (!lower || swapped)) { Text("Speichern") }
     }
     if (readings.isNotEmpty()) CardBox {
-        Text("Bisherige Ablesungen", fontWeight = FontWeight.SemiBold)
+        Text("Bisherige Ablesungen", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         readings.asReversed().take(50).forEachIndexed { i, r ->
             if (i > 0) HorizontalDivider(color = c.line)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(r.ts.toDate().format(de("d. MMM yyyy")), Modifier.weight(1f))
                 Text("${plain(r.value)} ${meter.unit}", fontWeight = FontWeight.SemiBold)
-                IconButton({ scope.launch(Dispatchers.IO) { Db.get(ctx).deleteReading(r.id); Sync.refreshWidgets(ctx) } }) { Icon(painterResource(R.drawable.i_delete), "Ablesung löschen", tint = c.ink2) }
+                IconButton({ deleting = r }) { Icon(painterResource(R.drawable.i_delete), "Ablesung löschen", tint = c.ink2) }
             }
         }
     }
     if (camera) CameraPage({ camera = false }) { photo -> camera = false; recognise { Ocr.read(photo, meter.unit, before?.value) } }
+    deleting?.let { r ->
+        androidx.compose.material3.AlertDialog({ deleting = null }, text = { Text("Ablesung ${plain(r.value)} ${meter.unit} vom ${r.ts.toDate().format(de("d. MMM yyyy"))} löschen?") },
+            confirmButton = { TextButton({ scope.launch(Dispatchers.IO) { Db.get(ctx).deleteReading(r.id); Sync.refreshWidgets(ctx) }; deleting = null }) { Text("Löschen", color = c.error) } },
+            dismissButton = { TextButton({ deleting = null }) { Text("Abbrechen") } })
+    }
     if (picking) DayPicker(date, { picking = false }) { day = it.toString(); picking = false }
 }
 

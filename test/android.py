@@ -56,6 +56,13 @@ def tap(text, last=False, secs=20):
 
 # Über der Übersicht steht die Karte „Jetzt“, der Rest liegt darunter.
 def runter(): sh('input swipe 540 1700 540 700 600'); time.sleep(1.5)
+def zeile(text):
+    """Tippt in der Liste „Verbrauch und Kosten“ auf die Zeile. Im Diagramm steht derselbe Name weiter links."""
+    for _ in range(4):
+        b = [b for t, b, _ in nodes() if t == text and b[0] > 180]
+        if b: sh(f'input tap {(b[0][0] + b[0][2]) // 2} {(b[0][1] + b[0][3]) // 2}'); time.sleep(1); return
+        runter()
+    fail(f'Zeile „{text}“ fehlt')
 def hoch(): sh('input swipe 540 700 540 1900 300'); time.sleep(1.5)
 
 ha = subprocess.Popen(['node', os.path.join(HERE, 'homeassistant.mjs')], stdout=sys.stdout)
@@ -79,7 +86,7 @@ try:
     zahlen = lambda t: sum(bool(re.fullmatch(r'[\d.,]+', x)) for x in t)
     if zahlen(t) < 2: runter(); t = texts()
     if zahlen(t) < 2: fail('Verbrauchswerte fehlen')
-    hoch(); tap('Jahr'); time.sleep(2); runter(); tap('Strom'); hoch(); runter(); wait('Angaben in'); shot('5_strom_jahr')
+    hoch(); tap('Jahr'); time.sleep(2); zeile('Strom'); hoch(); wait('Balken antippen'); shot('5_strom_jahr')
 
     # Tarif auswählen: Die Kosten müssen danach auf der Übersicht stehen.
     hoch(); hoch(); tap('Zurück'); time.sleep(1)  # Die App merkt sich sonst die Strom-Seite
