@@ -1,4 +1,4 @@
-<?php // Eigenwerbung: nur eigene Angebote, ohne fremde Netzwerke, ohne Zählung und ohne Cookies.
+<?php // Werbung im Konto: eigene Angebote und die Banner der Firmen, die unter „Werben“ gebucht haben. Keine fremden Netzwerke.
 if (!defined('ABSPATH')) exit;
 
 /** Titel, Text, Seite, Beschriftung des Knopfs und wahlweise das Produkt, von dem Bild und Verfügbarkeit kommen. */
@@ -13,8 +13,18 @@ function zhk_offers() {
     ));
 }
 
-/** Ein zufälliges Angebot. Produkte, die es nicht mehr gibt, fallen weg. */
+/** Laufende Firmenbanner aus der Werbeverwaltung von OneStream. Freigabe, Laufzeit und Statistik regelt sie selbst. */
+function zhk_campaign() {
+    if (!is_callable(array('OneStream_Campaigns', 'running')) || !function_exists('onestream_file_url')) return null;
+    $all = array_filter((array) OneStream_Campaigns::running('web'), function ($c) { return !empty($c['link']); });
+    if (!$all) return null;
+    $c = $all[array_rand($all)];
+    return array('ad' => (int) $c['id'], 'label' => 'Anzeige', 'title' => html_entity_decode($c['company'], ENT_QUOTES, 'UTF-8'), 'text' => '', 'button' => 'Zur Webseite', 'url' => add_query_arg('obs_click', (int) $c['id'], home_url('/')), 'image' => (string) onestream_file_url($c['banner']));
+}
+
+/** Läuft Firmenwerbung, wechselt sie sich mit eigenen Angeboten ab. Produkte, die es nicht mehr gibt, fallen weg. */
 function zhk_offer() {
+    $c = zhk_campaign(); if ($c && wp_rand(0, 1)) return $c;
     $all = zhk_offers(); shuffle($all);
     foreach ($all as $o) {
         list($title, $text, $path, $button, $id) = $o; $image = '';
@@ -23,7 +33,7 @@ function zhk_offer() {
             if (!$p || $p->get_status() !== 'publish') continue;
             $image = $p->get_image_id() ? (string) wp_get_attachment_image_url($p->get_image_id(), 'medium') : '';
         }
-        return array('title' => $title, 'text' => $text, 'button' => $button, 'url' => home_url($path), 'image' => $image);
+        return array('ad' => 0, 'label' => 'Eigenwerbung', 'title' => $title, 'text' => $text, 'button' => $button, 'url' => home_url($path), 'image' => $image);
     }
-    return null;
+    return $c;
 }

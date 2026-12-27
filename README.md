@@ -52,6 +52,6 @@ Betriebskostenabrechnungen werden von Hand eingetragen oder ausgelesen und Jahr 
 Das Konto ist freiwillig. Es liegt auf oneberlinmedia.de/zaehlerheld/ im eigenen WordPress-Plugin `webseite/zaehlerheld-konto`:
 - Abgleich: `POST /bills` schickt alle Abrechnungen mit `uid` und `updated`, die jüngere Fassung gewinnt. Gelöschtes bleibt als Vermerk ohne Inhalt.
 - Auslesen: Die App erkennt PDF und Fotos auf dem Handy, die Webseite liest nur PDFs mit Text. Zum Server geht nur der Text, er wird nicht gespeichert (`auslesen.php`).
-- Die erste Auslesung ist gratis, jede weitere ist ein WooCommerce-Produkt. Den Preis ändert man dort. Die Play-Fassung verweist nicht auf den Kauf.
+- Auslesen ist kostenlos, 20-mal in zwölf Monaten je Konto. Bezahlt wird das durch Werbung im Konto, auf der Webseite und in der App (`werbung.php`): eigene Angebote und die Banner der Firmen, die über die Werbeverwaltung von OneStream gebucht haben. Werbenetzwerke gibt es nicht.
 
 `-PaccountApi=http://…` setzt für Tests eine andere Adresse.

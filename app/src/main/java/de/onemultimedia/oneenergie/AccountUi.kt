@@ -1,9 +1,12 @@
 package de.onemultimedia.oneenergie
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,7 +14,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
@@ -67,7 +75,7 @@ fun ReadCard(problem: String?, onAccount: () -> Unit, onFound: (Found) -> Unit) 
     CardBox {
         Text("Abrechnung auslesen lassen", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         if (!on) {
-            Text("Mit einem Konto liest Zählerheld deine Abrechnung aus PDF oder Foto. Die erste ist gratis.", color = c.ink2, fontSize = 14.sp)
+            Text("Mit einem Konto liest Zählerheld deine Abrechnung kostenlos aus PDF oder Foto.", color = c.ink2, fontSize = 14.sp)
             OutlinedButton(onAccount, Modifier.fillMaxWidth().height(48.dp)) { Text("Zum Konto") }
         } else if (busy) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { CircularProgressIndicator(); Text("Abrechnung wird gelesen …") }
         else if (credits > 0) {
@@ -75,8 +83,7 @@ fun ReadCard(problem: String?, onAccount: () -> Unit, onFound: (Found) -> Unit) 
             OutlinedButton({ pick.launch(arrayOf("application/pdf", "image/*")) }, Modifier.fillMaxWidth().height(48.dp)) { Text("PDF oder Fotos wählen") }
             Text(creditText(credits), color = c.ink2, fontSize = 13.sp)
         } else {
-            Text("Deine Auslesungen sind aufgebraucht. Von Hand eintragen bleibt kostenlos.", color = c.ink2, fontSize = 14.sp)
-            BuyButton()
+            Text("Mehr Auslesungen sind in diesen zwölf Monaten nicht möglich. Von Hand eintragen geht weiter.", color = c.ink2, fontSize = 14.sp)
         }
         error?.let { Text(it, color = c.error, fontSize = 14.sp) }
         problem?.let { Text(it, color = c.error, fontSize = 14.sp) }
@@ -85,11 +92,26 @@ fun ReadCard(problem: String?, onAccount: () -> Unit, onFound: (Found) -> Unit) 
 
 private fun creditText(n: Int) = if (n == 1) "Noch 1 Auslesung frei" else "Noch $n Auslesungen frei"
 
-/** Google Play erlaubt keinen Verweis auf einen Kauf außerhalb des Play Store. */
+/** Werbung für eigene Produkte und für Firmen, die direkt gebucht haben. Sie bezahlt das kostenlose Auslesen. Kein Werbenetzwerk. */
 @Composable
-private fun BuyButton() {
-    val link = LocalUriHandler.current
-    if (!BuildConfig.PLAY) OutlinedButton({ link.openUri(Account.PAGE) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Weitere auf der Webseite kaufen") }
+fun OfferCard() {
+    val c = LocalPalette.current; val link = LocalUriHandler.current
+    val (offer) = loaded { x -> listOf(Settings(x).run { if (account == null) null else Account.offer(accountOffer) }) } ?: return
+    if (offer == null) return
+    val picture by produceState<Bitmap?>(null, offer.image) { value = offer.image?.let { Account.picture(it) } }
+    LaunchedEffect(offer.ad) { if (offer.ad > 0) Account.seen(offer.ad) }
+    CardBox {
+        Text(offer.label, color = c.ink2, fontSize = 13.sp)
+        if (offer.ad > 0) picture?.let { Image(it.asImageBitmap(), offer.title, Modifier.fillMaxWidth().heightIn(max = 220.dp).clickable { link.openUri(offer.url) }, contentScale = ContentScale.Fit) }
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (offer.ad == 0) picture?.let { Image(it.asImageBitmap(), null, Modifier.size(64.dp, 92.dp), contentScale = ContentScale.Fit) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(offer.title, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                if (offer.text.isNotEmpty()) Text(offer.text, color = c.ink2, fontSize = 14.sp)
+            }
+        }
+        OutlinedButton({ link.openUri(offer.url) }, Modifier.fillMaxWidth().height(48.dp)) { Text(offer.button) }
+    }
 }
 
 /** Reiter „Konto“: ohne Anmeldung gleich mit Formular, sonst Guthaben, Abrechnungen und Abmelden. */
@@ -114,7 +136,7 @@ fun AccountScreen(onBills: () -> Unit) {
                 Text(creditText(credits), color = soft, fontSize = 14.sp)
             } else {
                 Text("Dein Zählerheld-Konto", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("Lass deine Nebenkostenabrechnung auslesen, die erste ist gratis. Mit dem Konto siehst du deine Abrechnungen auch auf der Webseite.", color = soft)
+                Text("Lass deine Nebenkostenabrechnung kostenlos auslesen. Mit dem Konto siehst du deine Abrechnungen auch auf der Webseite.", color = soft)
             }
         }
         if (on != true) { AccountForm(); problem?.let { Text(it, color = c.error, fontSize = 14.sp) }; Spacer(Modifier.height(12.dp)); return@Column }
@@ -123,9 +145,9 @@ fun AccountScreen(onBills: () -> Unit) {
             Text("Deine Abrechnungen", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Text(when (count) { 0 -> "Noch keine Abrechnung gespeichert."; 1 -> "1 Abrechnung ist mit dem Konto abgeglichen."; else -> "$count Abrechnungen sind mit dem Konto abgeglichen." }.let { if (problem == null || count == 0) it else "Der Abgleich hat gerade nicht geklappt." }, color = c.ink2, fontSize = 14.sp)
             Button(onBills, Modifier.fillMaxWidth().height(48.dp)) { Text(if (count == 0) "Abrechnung hinzufügen" else "Abrechnungen ansehen") }
-            if (credits < 1) BuyButton()
             OutlinedButton({ link.openUri(Account.PAGE) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Konto auf der Webseite öffnen") }
         }
+        OfferCard()
         CardBox {
             Text("Zählerstände und Verbrauch bleiben auf dem Handy. Im Konto liegen nur die Werte deiner Nebenkostenabrechnungen.", color = c.ink2, fontSize = 14.sp)
             Row { TextButton({ scope.launch { Account.logout(ctx) } }) { Text("Abmelden") }; TextButton({ deleting = true }) { Text("Konto löschen", color = c.error) } }

@@ -84,10 +84,13 @@
       state.credits > 0 && [file, el('label', { for: 'zhk-file', class: 'zhk-btn zhk-ghost' }, 'PDF auslesen')]),
       el('p', { class: 'zhk-small' }, state.credits > 0 ? 'Auslesen ist kostenlos. Die Datei bleibt auf deinem Gerät, nur der Text wird kurz ausgewertet und nicht gespeichert.' : 'Mehr Auslesungen sind in diesen zwölf Monaten nicht möglich. Von Hand eintragen geht weiter.'));
   }
-  // Eigenwerbung bezahlt das kostenlose Auslesen.
+  // Werbung bezahlt das kostenlose Auslesen. Einblendungen gebuchter Banner zählen für die Statistik der Firma.
+  let counted = 0;
   function offer() {
     const o = state.offer; if (!o) return null;
-    return el('aside', { class: 'zhk-card zhk-offer', 'aria-label': 'Eigenwerbung' }, o.image && el('img', { src: o.image, alt: '', loading: 'lazy' }), el('div', {}, el('small', {}, 'Eigenwerbung'), el('strong', {}, o.title), el('p', {}, o.text), el('a', { href: o.url, target: '_blank', rel: 'noopener' }, o.button)));
+    if (o.ad && counted !== o.ad) { counted = o.ad; fetch(Z.hit, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'view', id: o.ad }) }).catch(() => {}); }
+    const link = kid => el('a', { href: o.url, target: '_blank', rel: o.ad ? 'sponsored noopener' : 'noopener' }, kid), img = o.image !== '' && el('img', { src: o.image, alt: o.ad ? o.title : '', loading: 'lazy' });
+    return el('aside', { class: 'zhk-card zhk-offer' + (o.ad ? ' zhk-ad' : ''), 'aria-label': o.label }, o.ad ? link(img) : img, el('div', {}, el('small', {}, o.label), el('strong', {}, o.title), o.text && el('p', {}, o.text), link(o.button)));
   }
 
   async function text(file) {

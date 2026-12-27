@@ -23,8 +23,8 @@ android {
         applicationId = "de.onemultimedia.oneenergie"
         minSdk = 26
         targetSdk = if (play) 36 else 35 // Google Play verlangt 36
-        versionCode = (findProperty("appVersionCode") as String? ?: "10").toInt()
-        versionName = findProperty("appVersionName") as String? ?: "1.6.1"
+        versionCode = (findProperty("appVersionCode") as String? ?: "11").toInt()
+        versionName = findProperty("appVersionName") as String? ?: "1.6.2"
         // Für Tests lässt sich eine eigene Adresse setzen: -PupdateApi=http://…
         val api = findProperty("updateApi") as String? ?: "https://raw.githubusercontent.com/mbverlagberlin-afk/energieverbrauch-app-fur-smarten-zahler/updates/latest.json"
         buildConfigField("String", "UPDATE_API", "\"$api\"")

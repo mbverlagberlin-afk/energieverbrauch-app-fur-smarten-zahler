@@ -2,6 +2,7 @@ package de.onemultimedia.oneenergie
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
@@ -77,9 +78,35 @@ object Account {
                 val db = Db.get(ctx); val out = db.billsOut()
                 val j = if (out.length() == 0) request(ctx, "bills", "GET") else request(ctx, "bills", "POST", JSONObject().put("bills", out))
                 db.billsIn(j.getJSONArray("bills").objects())
-                Settings(ctx).accountCredits = j.getInt("credits"); Db.changed(); null
+                Settings(ctx).accountCredits = j.getInt("credits"); Settings(ctx).accountOffer = j.optJSONObject("offer")?.toString(); Db.changed(); null
             } catch (e: ProviderException) { e.message } catch (e: Refused) { e.message } catch (e: JSONException) { "Das Konto hat eine unerwartete Antwort geschickt." }
         }
+    }
+
+    class Offer(val ad: Int, val label: String, val title: String, val text: String, val button: String, val url: String, val image: String?)
+
+    /** Links und Bilder kommen nur von der eigenen Webseite. Auch gebuchte Firmenbanner laufen über sie. */
+    internal fun offer(json: String?): Offer? = try {
+        json?.let { JSONObject(it) }?.run { Offer(optInt("ad"), getString("label"), getString("title"), optString("text"), getString("button"), getString("url"), optString("image").takeIf { it.startsWith(own) }) }?.takeIf { it.url.startsWith(own) }
+    } catch (e: JSONException) { null }
+
+    internal var own = "https://oneberlinmedia.de/"
+
+    /** Banner laden. Ohne Bild bleibt der Text stehen. */
+    suspend fun picture(url: String): Bitmap? = withContext(Dispatchers.IO) {
+        try {
+            http.newCall(Request.Builder().url(url).build()).execute().use { a ->
+                val b = a.body?.takeIf { a.isSuccessful && it.contentLength() <= 3_000_000 }?.bytes() ?: return@use null
+                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(b, 0, b.size, o)
+                o.inSampleSize = maxOf(1, maxOf(o.outWidth, o.outHeight) / 1200); o.inJustDecodeBounds = false
+                BitmapFactory.decodeByteArray(b, 0, b.size, o)
+            }
+        } catch (e: IOException) { null }
+    }
+
+    /** Einblendung eines gebuchten Banners für die Statistik der Firma. Es geht nur die Nummer des Banners mit. */
+    suspend fun seen(ad: Int) = withContext(Dispatchers.IO) {
+        try { http.newCall(Request.Builder().url(own + "wp-json/onestream/v1/hit").post(JSONObject().put("kind", "view").put("id", ad).toString().toRequestBody("application/json".toMediaType())).build()).execute().close() } catch (e: IOException) { }
     }
 
     /** Gibt true zurück, wenn das ganze Konto weg ist, sonst nur die Daten von Zählerheld. */
@@ -96,7 +123,7 @@ object Account {
                 if (ctx.contentResolver.getType(f) == "application/pdf") pdf(ctx, f, text) else text.append(Ocr.page(InputImage.fromFilePath(ctx, f))).append('\n')
             }
         } catch (e: IOException) { throw ProviderException("Die Datei konnte nicht geöffnet werden.") } catch (e: SecurityException) { throw ProviderException("Die Datei ist geschützt und lässt sich nicht öffnen.") }
-        if (text.count { !it.isWhitespace() } < 100) throw ProviderException("Auf dem Dokument war kaum Text zu erkennen. Das hat nichts gekostet. Fotografiere es möglichst gerade und bei gutem Licht oder trage die Werte von Hand ein.")
+        if (text.count { !it.isWhitespace() } < 100) throw ProviderException("Auf dem Dokument war kaum Text zu erkennen. Fotografiere es möglichst gerade und bei gutem Licht oder trage die Werte von Hand ein.")
         val j = request(ctx, "read", "POST", JSONObject().put("text", text.toString().take(200_000)))
         Settings(ctx).accountCredits = j.optInt("credits")
         found(j.getJSONObject("bill"))

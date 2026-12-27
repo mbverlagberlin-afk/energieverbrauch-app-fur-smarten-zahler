@@ -176,9 +176,23 @@ class ScreenTest {
             assertTrue(web.takeRequest().let { it.path!!.endsWith("/register") && "\"privacy\":true" in it.body.readUtf8() })
             rule.onNodeWithText("Anmelden").performScrollTo().performClick(); await("Jetzt anmelden"); rule.onNodeWithText("Passwort").performTextClearance(); rule.onNodeWithText("E-Mail").performTextClearance()
             rule.onNodeWithText("E-Mail").performTextInput("a@example.com"); rule.onNodeWithText("Passwort").performTextInput("geheim"); shot("25_anmelden")
-            answer("""{"token":"1.x","email":"a@example.com"}"""); answer("""{"bills":[],"credits":1}""")
-            rule.onNodeWithText("Jetzt anmelden").performScrollTo().performClick(); await("Noch 1 Auslesung frei"); shot("26_konto_an")
-            answer("""{"bills":[],"credits":1}"""); rule.onNodeWithText("Abrechnung hinzufügen").performScrollTo().performClick(); await("PDF oder Fotos wählen")
+            answer("""{"token":"1.x","email":"a@example.com"}"""); answer("""{"bills":[],"credits":1,"offer":{"ad":0,"label":"Eigenwerbung","title":"Stilles Wasser","text":"Der Krimi aus dem OneBerlin Verlag.","button":"Zum Buch","url":"https://oneberlinmedia.de/shop/stilles-wasser/"}}""")
+            rule.onNodeWithText("Jetzt anmelden").performScrollTo().performClick(); await("Noch 1 Auslesung frei"); await("Eigenwerbung"); rule.onNodeWithText("Zum Buch").performScrollTo().assertIsDisplayed(); shot("26_konto_an")
+            assertTrue(Account.offer("""{"label":"Anzeige","title":"a","text":"b","button":"c","url":"https://example.com/"}""") == null && Account.offer(null) == null)
+            // Gebuchtes Firmenbanner: Bild, Kennzeichnung und eine gezählte Einblendung
+            val own = Account.own; Account.own = web.url("/").toString()
+            try {
+                while (web.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS) != null) { }
+                val png = java.io.ByteArrayOutputStream().also { android.graphics.Bitmap.createBitmap(300, 100, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(20, 90, 160)) }.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                web.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                    override fun dispatch(r: okhttp3.mockwebserver.RecordedRequest) = okhttp3.mockwebserver.MockResponse().apply { when { r.path!!.endsWith(".png") -> setBody(okio.Buffer().write(png)); r.path!!.endsWith("/hit") -> setBody("""{"ok":true}"""); else -> setBody("""{"bills":[],"credits":1}""") } }
+                }
+                Settings(ctx).accountOffer = """{"ad":7,"label":"Anzeige","title":"Bäckerei Muster","text":"","button":"Zur Webseite","url":"${Account.own}?obs_click=7","image":"${Account.own}b.png"}"""; Db.changed()
+                await("Bäckerei Muster"); rule.onNodeWithText("Zur Webseite").performScrollTo(); rule.waitUntil(5000) { rule.onAllNodesWithContentDescription("Bäckerei Muster").fetchSemanticsNodes().isNotEmpty() }; shot("27_konto_anzeige")
+                val seen = generateSequence { web.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS) }.filter { it.path!!.endsWith("/hit") }.toList()
+                assertTrue(seen.size == 1 && seen[0].body.readUtf8().let { "\"id\":7" in it && "\"kind\":\"view\"" in it } && seen[0].getHeader("X-Zaehlerheld-Token") == null)
+            } finally { Account.own = own }
+            rule.onNodeWithText("Abrechnung hinzufügen").performScrollTo().performClick(); await("PDF oder Fotos wählen")
         } finally { web.shutdown(); Account.api = api; Account.seal = Vault::seal; Account.open = Vault::open }
     }
 
