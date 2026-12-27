@@ -12,7 +12,7 @@ add_action('template_redirect', function () {
 
 add_action('wp_enqueue_scripts', function () {
     $p = get_post(); if (!is_singular() || !$p || !preg_match('/\[(holdir_plus|obi_|obm_)/', $p->post_content)) return;
-    wp_enqueue_style('holdir-plus', plugins_url('plus.css', __FILE__), array(), '1.1.0');
+    wp_enqueue_style('holdir-plus', plugins_url('plus.css', __FILE__), array(), '1.1.1');
 });
 
 // Platzhalter erst ganz am Ende füllen, damit niemand Werbung mitten in die Seite setzt.
@@ -90,3 +90,6 @@ add_filter('do_shortcode_tag', function ($html, $tag) {
     if ($n > 0) $html = preg_replace('~(<strong>Premium</strong><span class="obi-tp">)[^<]*~u', '$1Kostenlos', $html, 1);
     return '<p class="hdp-hint">' . esc_html($n > 1 ? "Premium ist für dich noch $n-mal kostenlos." : ($n ? 'Premium ist für Privatanbieter einmal im Jahr kostenlos.' : 'Dein kostenloses Premium für dieses Jahr ist aufgebraucht.')) . $more . '</p>' . $html;
 }, 20, 2);
+
+// Mit dem Menüpunkt HolDir Plus bleibt das Hauptmenü am Computer in einer Zeile.
+add_action('wp_head', function () { echo '<style>@media(min-width:1000px){header nav.primary-menu ul:has(a[href$="/holdir-plus/"]){column-gap:9px!important;row-gap:4px!important}}@media(min-width:1200px){header nav.primary-menu ul:has(a[href$="/holdir-plus/"]) a{font-size:min(1.08vw,13.8px)!important}}</style>'; }, 99);
