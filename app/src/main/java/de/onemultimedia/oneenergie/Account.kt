@@ -78,7 +78,7 @@ object Account {
                 val db = Db.get(ctx); val out = db.billsOut()
                 val j = if (out.length() == 0) request(ctx, "bills", "GET") else request(ctx, "bills", "POST", JSONObject().put("bills", out))
                 db.billsIn(j.getJSONArray("bills").objects())
-                Settings(ctx).accountCredits = j.getInt("credits"); Settings(ctx).accountOffer = j.optJSONObject("offer")?.toString(); Settings(ctx).accountPlus = j.optString("plus"); Db.changed(); null
+                Settings(ctx).accountCredits = j.getInt("credits"); Settings(ctx).accountPlus = j.optString("plus"); Db.changed(); null
             } catch (e: ProviderException) { e.message } catch (e: Refused) { e.message } catch (e: JSONException) { "Das Konto hat eine unerwartete Antwort geschickt." }
         }
     }
@@ -91,6 +91,28 @@ object Account {
     } catch (e: JSONException) { null }
 
     internal var own = "https://oneberlinmedia.de/"
+
+    private val adLock = Mutex()
+    private var adUntil = 0L
+    private var ad: Banner? = null
+    /** Für Tests: nächstes Mal neu fragen. */
+    internal fun forgetOffer() { adUntil = 0 }
+
+    /** Laufendes Banner, auch ohne Anmeldung. Es wird 30 Minuten gemerkt, nach einem Fehler 5. Zum Server gehen keine Daten. Mit HolDir Plus kommt keins. */
+    suspend fun offer(ctx: Context): Banner? = withContext(Dispatchers.IO) {
+        if (Settings(ctx).run { account != null && accountPlus.isNotEmpty() }) return@withContext null
+        adLock.withLock {
+            if (System.currentTimeMillis() < adUntil) return@withLock ad
+            var minutes = 5
+            ad = try {
+                http.newCall(Request.Builder().url(own + "wp-json/holdir-plus/v1/banner").post("""{"form":"handy"}""".toRequestBody("application/json".toMediaType())).build()).execute().use { a ->
+                    if (!a.isSuccessful) null else { val j = JSONObject(a.body?.string().orEmpty()); minutes = 30; banner(j.optJSONObject("banner")?.toString()) }
+                }
+            } catch (e: IOException) { null } catch (e: JSONException) { null }
+            adUntil = System.currentTimeMillis() + minutes * 60_000L
+            ad
+        }
+    }
 
     /** Bannerbild laden. Ohne Bild erscheint keine Werbung. */
     suspend fun picture(url: String): Bitmap? = withContext(Dispatchers.IO) {

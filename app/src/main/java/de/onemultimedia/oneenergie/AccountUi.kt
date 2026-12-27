@@ -96,8 +96,10 @@ private fun creditText(n: Int) = if (n == 1) "Noch 1 Auslesung frei" else "Noch 
 @Composable
 fun AdBanner() {
     val c = LocalPalette.current; val link = LocalUriHandler.current
-    val (ad) = loaded { x -> listOf(Settings(x).run { if (account == null) null else Account.banner(accountOffer) }) } ?: return
-    if (ad == null) return
+    // Neu fragen, wenn sich Anmeldung oder HolDir Plus ändern.
+    val ctx = LocalContext.current; val state = loaded { x -> Settings(x).run { (account != null) to accountPlus } } ?: return
+    val offer by produceState<Account.Banner?>(null, state) { value = Account.offer(ctx) }
+    val ad = offer ?: return
     val picture by produceState<Bitmap?>(null, ad.image) { value = Account.picture(ad.image) }
     val shown = picture ?: return
     LaunchedEffect(ad.ad) { Account.seen(ad.ad) }

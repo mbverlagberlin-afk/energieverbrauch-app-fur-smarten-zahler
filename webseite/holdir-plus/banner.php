@@ -1,4 +1,4 @@
-<?php // Werbebanner für Rundumheld. Dieselben Banner wie in Zählerheld, mit HolDir Plus keins.
+<?php // Werbebanner für alle Apps. Welches läuft, entscheidet zhk_offer() in Zählerheld Konto. Mit HolDir Plus keins.
 if (!defined('ABSPATH')) exit;
 
 /** Konto zu einem Lizenzschlüssel: aus der Bestellung, sonst über die E-Mail-Adresse. */
@@ -12,11 +12,11 @@ function hdp_license_user($key) {
 }
 add_action('rest_api_init', function () {
     register_rest_route('holdir-plus/v1', '/banner', array('methods' => 'POST', 'permission_callback' => '__return_true',
-        'args' => array('license_key' => array('type' => 'string', 'default' => '', 'maxLength' => 64)),
+        'args' => array('license_key' => array('type' => 'string', 'default' => '', 'maxLength' => 64), 'form' => array('type' => 'string', 'default' => 'breit', 'enum' => array('breit', 'handy', 'html'))),
         'callback' => function ($r) {
             // Nur das Banner geht zurück. Ob es einen Schlüssel gibt, verrät die Antwort nicht.
             $plus = hdp_active(hdp_license_user((string) $r['license_key']));
-            $res = rest_ensure_response(array('banner' => $plus || !function_exists('zhk_offer') ? null : zhk_offer()));
+            $res = rest_ensure_response(array('banner' => $plus || !function_exists('zhk_offer') ? null : zhk_offer($r['form'])));
             $res->header('Cache-Control', 'no-store'); return $res;
         }));
 });

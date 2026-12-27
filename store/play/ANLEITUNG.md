@@ -57,7 +57,7 @@ VIER WIDGETS
 DEINE DATEN
 • Zählerstände, Verbrauch und Preise werden auf deinem Handy gespeichert
 • Zugangsdaten werden verschlüsselt gespeichert und nur an deinen Anbieter geschickt
-• Kostenlos, ohne Werbung und ohne Konto bei uns
+• Kostenlos und ohne Konto bei uns, mit einem Werbebanner
 • Tageswerte als Tabelle speichern
 
 Für den automatischen Abruf brauchst du ein eigenes Konto beim jeweiligen Anbieter. Die Kosten sind aus deinen Preisen berechnet und ersetzen keine Abrechnung. Zählerheld ist unabhängig und keine App von Inexogy, Tibber, Powerfox oder Home Assistant.
@@ -75,7 +75,7 @@ Eine App von OneBerlinMedia aus Berlin.
 
 | Frage | Antwort |
 |---|---|
-| Werbung | Nein |
+| Werbung | Ja, ein eigenes Banner ohne Werbenetzwerk |
 | App-Zugriff | Alle Funktionen sind ohne besonderen Zugang nutzbar |
 | Zielgruppe | „16 bis 17“ und „18 Jahre und älter“ |
 | Werbe-ID | Nein |

@@ -105,8 +105,9 @@ fun UsageScreen(
         }
         val update by Updater.available.collectAsState()
         if (update != null) UpdateCard()
-        if (data?.empty == true) { Welcome(onTab); return@Column }
+        if (data?.empty == true) { Welcome(onTab); AdBanner(); Spacer(Modifier.height(12.dp)); return@Column }
         if (detail == null) data?.now?.let { NowCard(it) { onTab(2) } }
+        if (detail == null && data != null) AdBanner()
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             Period.entries.forEachIndexed { i, p ->
                 SegmentedButton(p == period, { onPeriod(p) }, SegmentedButtonDefaults.itemShape(i, Period.entries.size), icon = {}) { Text(p.title) }
