@@ -1,0 +1,34 @@
+/* Startseite von Zählerheld. Der Titel des Designs entfällt, die Überschrift steht im Kopfbereich. */
+body:has(.zl){overflow-x:clip}body:has(.zl) .wp-block-post-title{display:none}
+.zhk.zl{max-width:none!important;width:100vw;margin:-8px calc(50% - 50vw) 0!important}
+.zhk.zl section{margin:0}.zl-in{max-width:1200px;margin:0 auto;padding:0 clamp(20px,4vw,40px)}
+.zhk.zl h1{font-family:inherit;margin:0;padding:0;color:#fff;font-size:clamp(34px,5.2vw,60px);line-height:1.06;font-weight:800;letter-spacing:-.025em;text-wrap:balance}
+.zhk.zl h2{font-size:clamp(28px,3.6vw,42px);line-height:1.12;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
+.zhk.zl h3{font-size:22px;letter-spacing:-.01em}
+.zl-hero{background:var(--hero);color:#fff;overflow:hidden}.zl-hero .zl-in{display:grid;grid-template-columns:1.1fr 1fr;gap:40px;align-items:center;min-height:600px}
+.zl-copy{padding:56px 0;display:flex;flex-direction:column;gap:20px;align-items:flex-start}
+.zhk .zl-name{display:flex;align-items:center;gap:12px;font-weight:600;color:#fff}.zl-name img{border-radius:12px}
+.zhk .zl-lead{font-size:clamp(17px,1.6vw,20px);line-height:1.5;color:#c5d8d2;max-width:34em}
+.zl-cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px}.zhk .zhk-btn{min-height:52px;padding:12px 26px;margin:0}
+.zhk .zl-main{background:#00b894;border-color:#00b894;color:#06231d}.zhk .zl-main:hover{background:#19cba7;border-color:#19cba7}.zhk .zl-second{background:transparent;border-color:#6f918a;color:#fff}.zhk .zl-second:hover{border-color:#fff}
+.zhk .zl-note{font-size:15px;color:#a9c4bd}.zhk .zl-note a{color:#fff;text-decoration:underline}
+.zl-phones{position:relative;align-self:end;height:560px}
+.zhk .zl-phone{display:block;height:auto;border:8px solid #06130f;border-radius:38px;background:#06130f;box-shadow:0 24px 60px rgba(4,18,14,.35)}
+.zl-phones .zl-phone{position:absolute;top:0;right:22%;width:min(300px,58%)}.zl-phones .zl-back{top:72px;right:0;width:min(270px,52%)}
+.zl-sec{padding:clamp(56px,7vw,96px) 0}.zl-tint{background:#eef3f1}.zl-sec h2{margin-bottom:32px!important}
+.zhk .zl-text{font-size:17px;color:var(--soft);max-width:38em;margin-bottom:24px}.zl-sec h2:has(+.zl-text){margin-bottom:12px!important}
+.zl-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.zl-tile{border-radius:28px;padding:32px 32px 0;display:flex;flex-direction:column;gap:28px;height:480px;overflow:hidden}.zl-tile p{margin-top:8px!important;max-width:30em}
+.zl-green{background:#d9f3ec}.zl-blue,.zl-dark{padding-bottom:28px}.zl-orange{background:#fde8dc}.zl-blue{background:#dfeafb}.zl-dark{background:var(--hero);color:#fff}
+.zhk .zl-crop{display:block;width:min(300px,86%);height:auto;margin:0 auto;border:8px solid #06130f;border-bottom:0;border-radius:36px 36px 0 0;background:#06130f}.zhk .zl-card{display:block;width:min(440px,100%);height:auto;margin:auto;border-radius:20px}
+.zl-widgets{display:grid;grid-template-columns:1fr 1fr;gap:14px;width:min(320px,100%);margin:auto}.zl-widgets img{display:block;width:100%;height:auto;filter:drop-shadow(0 6px 14px rgba(20,50,90,.14))}.zl-widgets img:first-child{grid-column:1/-1}
+.zl-with{margin-top:48px}.zl-with ul{list-style:none;margin:14px 0;padding:0;display:flex;flex-wrap:wrap;gap:8px 40px}.zl-with li{margin:0;font-size:clamp(20px,2.4vw,28px);font-weight:700;letter-spacing:-.01em}.zhk .zl-with small{font-size:14px;font-weight:400;letter-spacing:0}.zl-with p{color:var(--soft);max-width:44em}
+.zl-split{display:grid;grid-template-columns:1fr 1.25fr;gap:64px;align-items:center}.zl-shot{height:540px;overflow:hidden;margin-bottom:calc(-1*clamp(56px,7vw,96px));align-self:end}.zl-shot .zl-phone{width:min(320px,100%);margin:0 auto}
+.zl-price{margin:0 0 24px;border-top:1px solid #c9d5d1}.zl-price div{display:flex;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid #c9d5d1;font-size:17px}.zl-price dt{font-weight:400;margin:0}.zl-price dd{margin:0;font-weight:700;white-space:nowrap}
+.zl-get{display:flex;gap:48px;align-items:flex-start;margin-bottom:32px}.zl-steps{flex:1;list-style:none;counter-reset:s;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:32px}
+.zl-steps li{counter-increment:s;margin:0}.zl-steps li::before{content:counter(s);display:block;font-size:40px;line-height:1;font-weight:800;color:#00806a;margin-bottom:12px}.zl-steps p{color:var(--soft);margin-top:6px!important}
+.zl-qr{text-align:center;font-size:14px;color:var(--soft);flex:none}.zl-qr img{display:block;border:1px solid var(--line);border-radius:16px;margin-bottom:8px}
+#zhk-neu,#zhk-login,#zl-konto{scroll-margin-top:24px}
+.zl-faq{display:grid;grid-template-columns:1fr 2fr;gap:32px 64px}.zl-faq details{border-top:1px solid var(--line)}.zl-faq details:last-child{border-bottom:1px solid var(--line)}.zl-faq summary{padding:18px 0;font-size:18px;font-weight:600;cursor:pointer}.zhk .zl-faq details p{color:var(--soft);padding:0 0 20px;max-width:42em}
+@media(max-width:860px){.zl-hero .zl-in,.zl-split,.zl-faq,.zl-grid{grid-template-columns:1fr}.zl-hero .zl-in{gap:0}.zl-copy{padding:36px 0 32px}.zl-phones{height:380px;width:100%;max-width:440px;margin:0 auto}.zl-split{gap:40px}.zl-shot{order:2;height:420px}.zl-get{display:block}.zl-steps{grid-template-columns:1fr;gap:24px}.zl-qr{display:none}.zl-tile{height:auto;max-height:520px;padding:24px 24px 0}.zl-blue,.zl-dark{padding-bottom:28px}.zl-cta{width:100%}.zl-cta .zhk-btn{flex:1 1 200px}}
+@media(prefers-reduced-motion:no-preference){.zhk .zhk-btn{transition:background-color .15s,border-color .15s}}

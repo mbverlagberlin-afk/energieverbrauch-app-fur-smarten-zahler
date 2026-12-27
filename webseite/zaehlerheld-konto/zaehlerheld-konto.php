@@ -2,13 +2,13 @@
 /**
  * Plugin Name: Zählerheld Konto
  * Description: Kundenkonto für die App Zählerheld auf eigener Seite (/zaehlerheld/): Nebenkostenabrechnungen eintragen oder aus dem PDF auslesen, Jahre vergleichen, mit der App abgleichen. Shortcode [zaehlerheld]. Nutzt WooCommerce für Konten und Bezahlung.
- * Version: 1.2.1
+ * Version: 1.3.0
  * Author: OneBerlin Media
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
 
-const ZHK_VERSION = '1.2.1';
+const ZHK_VERSION = '1.3.0';
 require __DIR__ . '/auslesen.php';
 
 /** Posten wie in der App (Bills.kt). Die Schlüssel stehen in gespeicherten Daten und dürfen sich nicht ändern. */
@@ -303,6 +303,17 @@ add_filter('wp_privacy_personal_data_erasers', function ($l) {
 });
 
 // ---------- Seite ----------
+// Knopf „App holen“: leitet immer zur neuesten Version. Ist sie nicht zu ermitteln, zum App-Store der Webseite.
+add_action('template_redirect', function () {
+    if (!isset($_GET['zhk_app']) || !zhk_is_page()) return;
+    $to = get_transient('zhk_app');
+    if (!$to) {
+        $r = wp_remote_get('https://raw.githubusercontent.com/mbverlagberlin-afk/energieverbrauch-app-fur-smarten-zahler/updates/latest.json', array('timeout' => 8));
+        $j = is_wp_error($r) ? null : json_decode(wp_remote_retrieve_body($r), true); $to = $j['assets'][0]['browser_download_url'] ?? '';
+        if (strpos($to, 'https://raw.githubusercontent.com/mbverlagberlin-afk/') === 0) set_transient('zhk_app', $to, 2 * MINUTE_IN_SECONDS); else $to = home_url('/app-store/#zaehlerheld');
+    }
+    wp_redirect($to); exit; // phpcs:ignore
+}, 0);
 // Mit „Zählerheld“ im Hauptmenü bräuchte es sonst eine zweite Zeile.
 add_action('wp_head', function () { echo '<style>@media(min-width:1024px){body .ogs-header .ogs-navbar nav.primary-menu.primary-menu .wp-block-navigation__container{column-gap:14px}}</style>'; }, 99);
 function zhk_is_page() { return is_page((int) get_option('zhk_page')); }
@@ -323,50 +334,10 @@ function zhk_page_html() {
             'pdf' => $url . 'pdf.min.js?ver=' . $v, 'worker' => $url . 'pdf.worker.min.js?ver=' . $v
         )) . ';', 'before');
         $out = wp_logout_url(get_permalink());
-        return '<div class="zhk"><div class="zhk-bar"><strong>Zählerheld</strong><span>' . esc_html(wp_get_current_user()->user_email) . '</span><a href="' . esc_url($out) . '">Abmelden</a></div><div id="zhk-app"><p>Lädt …</p><noscript>Bitte schalte JavaScript ein.</noscript></div></div>';
+        return '<div class="zhk"><div class="zhk-bar"><strong>Zählerheld</strong><span>' . esc_html(wp_get_current_user()->user_email) . '</span><a href="' . esc_url($out) . '">Abmelden</a></div><div id="zhk-app"><p>Lädt …</p><noscript>Bitte schalte JavaScript ein.</noscript></div><p class="zhk-applink"><img src="' . esc_url($url . 'symbol.webp') . '" alt="" width="44" height="44"><span>Zählerheld gibt es auch als kostenlose Android-App. <a href="' . esc_url(add_query_arg('zhk_app', 1, get_permalink())) . '">App holen</a></span></p></div>';
     }
     $err = $GLOBALS['zhk_error'] ?? ''; $new = ($GLOBALS['zhk_tab'] ?? '') === 'neu'; $mail = isset($_POST['email']) ? sanitize_email(wp_unslash($_POST['email'])) : '';
     $nonce = '<input type="hidden" name="_zhk" value="' . esc_attr(wp_create_nonce('zhk_konto')) . '"><input type="text" name="webseite" class="zhk-hp" tabindex="-1" autocomplete="off" aria-hidden="true">';
     $msg = function ($on) use ($err) { return $on && $err ? '<p class="zhk-error" role="alert">' . esc_html($err) . '</p>' : ''; };
-    $p = function_exists('wc_get_product') ? wc_get_product((int) get_option('zhk_product')) : null;
-    $price = $p && $p->is_purchasable() && $p->get_price() > 0 ? html_entity_decode(wp_strip_all_tags(wc_price(wc_get_price_to_display($p)))) : '';
-    ob_start(); ?>
-<div class="zhk">
-  <section class="zhk-hero"><div><h2>Was ist bei deinen Nebenkosten teurer geworden?</h2>
-    <p>Trage deine Betriebskostenabrechnung ein oder lass sie aus dem PDF auslesen. Zählerheld vergleicht die Jahre Posten für Posten und zeigt dir, ob es am Verbrauch oder am Preis liegt.</p>
-    <a class="zhk-btn zhk-light" href="#zhk-neu">Kostenloses Konto anlegen</a> <p class="zhk-links"><a class="zhk-link" href="#zhk-login">Anmelden</a> <a class="zhk-link" href="<?php echo esc_url(home_url('/app-store/#zaehlerheld')); ?>">Android-App holen</a></p></div>
-    <img src="<?php echo esc_url($url . 'app.webp'); ?>" alt="Zählerheld zeigt mit Beispielwerten, welche Nebenkosten teurer und welche günstiger geworden sind" width="520" height="1118"></section>
-  <section class="zhk-three">
-    <div><h3>Jahre vergleichen</h3><p>Heizung, Wasser, Müll, Versicherungen: Du siehst sofort, was gestiegen und was gesunken ist.</p></div>
-    <div><h3>PDF auslesen</h3><p>Die erste Abrechnung ist gratis. Deine Datei bleibt auf deinem Gerät, nur der Text wird kurz ausgewertet und nicht gespeichert.</p></div>
-    <div><h3>Immer deine Daten</h3><p>Du kannst alles jederzeit ändern oder mit einem Klick löschen.</p></div>
-  </section>
-  <section class="zhk-block"><h2>So geht es</h2><ol class="zhk-steps">
-    <li><h3>Konto anlegen</h3><p>E-Mail-Adresse und Passwort genügen.</p></li>
-    <li><h3>Abrechnung hinzufügen</h3><p>PDF auswählen oder die Grunddaten von Hand eintragen. Vor dem Speichern prüfst du alle Werte.</p></li>
-    <li><h3>Unterschiede sehen</h3><p>Ab der zweiten Abrechnung siehst du für jeden Posten, was sich geändert hat.</p></li></ol></section>
-  <section class="zhk-block"><h2>Was es kostet</h2><div class="zhk-two">
-    <div class="zhk-card"><h3>Kostenlos</h3><ul><li>Konto und Jahresvergleich</li><li>Abrechnungen von Hand eintragen, so viele du willst</li><li>Die erste Abrechnung automatisch auslesen</li></ul></div>
-    <?php if ($price) : ?><div class="zhk-card"><h3><?php echo esc_html($price); ?> je weitere Auslesung</h3><ul><li>Einzeln kaufen, kein Abo</li><li>Bezahlt wird erst, wenn du eine weitere Abrechnung auslesen willst</li><li>Dieselbe Abrechnung kostet innerhalb einer Woche nicht noch einmal</li></ul></div><?php endif; ?>
-  </div></section>
-  <section class="zhk-two">
-    <form method="post" action="<?php echo esc_url(get_permalink()); ?>#zhk-neu" id="zhk-neu" class="zhk-card"><h3>Konto anlegen</h3><?php echo $msg($new); // phpcs:ignore ?>
-      <label>E-Mail-Adresse<input type="email" name="email" required autocomplete="email" value="<?php echo esc_attr($new ? $mail : ''); ?>"></label>
-      <label>Passwort, mindestens 10 Zeichen<input type="password" name="passwort" required minlength="10" autocomplete="new-password"></label>
-      <label class="zhk-check"><input type="checkbox" name="datenschutz" value="1" required> <span>Ich habe die <a href="<?php echo esc_url($privacy); ?>" target="_blank" rel="noopener">Datenschutzerklärung</a> gelesen.</span></label>
-      <?php echo $nonce; // phpcs:ignore ?><button class="zhk-btn" name="zhk_action" value="neu">Konto anlegen</button></form>
-    <form method="post" action="<?php echo esc_url(get_permalink()); ?>#zhk-login" id="zhk-login" class="zhk-card"><h3>Anmelden</h3><?php echo $msg(!$new); // phpcs:ignore ?>
-      <label>E-Mail-Adresse<input type="email" name="email" required autocomplete="email" value="<?php echo esc_attr($new ? '' : $mail); ?>"></label>
-      <label>Passwort<input type="password" name="passwort" required autocomplete="current-password"></label>
-      <?php echo $nonce; // phpcs:ignore ?><button class="zhk-btn" name="zhk_action" value="login">Anmelden</button>
-      <p><a href="<?php echo esc_url(wp_lostpassword_url(get_permalink())); ?>">Passwort vergessen?</a></p></form>
-  </section>
-  <section class="zhk-block zhk-faq"><h2>Häufige Fragen</h2>
-    <details><summary>Welche Abrechnungen kann Zählerheld auslesen?</summary><p>Auf dieser Seite PDF-Dateien, in denen sich der Text markieren lässt. Eingescannte oder fotografierte Abrechnungen kannst du von Hand eintragen. In der Android-App geht das Auslesen ab Version 1.6.0 auch mit Fotos.</p></details>
-    <details><summary>Was passiert mit meiner Datei?</summary><p>Sie bleibt auf deinem Gerät. Nur der Text daraus wird verschlüsselt übertragen, kurz ausgewertet und nicht gespeichert. Gespeichert werden Zeitraum, Kosten, Mengen und Vorauszahlungen, bis du sie löschst.</p></details>
-    <details><summary>Brauche ich die App?</summary><p>Nein. Eintragen, auslesen und vergleichen kannst du auch hier. Die App prüft zusätzlich, ob die abgerechnete Menge zu deinem gemessenen Verbrauch passt.</p></details>
-    <details><summary>Ersetzt das eine Rechtsberatung?</summary><p>Nein. Der Vergleich zeigt dir, wo sich Nachfragen lohnt. Ob eine Abrechnung rechtlich stimmt, prüfen zum Beispiel Mietervereine.</p></details>
-  </section>
-</div>
-<?php return ob_get_clean();
+    ob_start(); require __DIR__ . '/seite.php'; return ob_get_clean();
 }
