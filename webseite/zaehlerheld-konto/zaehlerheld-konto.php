@@ -2,13 +2,13 @@
 /**
  * Plugin Name: Zählerheld Konto
  * Description: Kundenkonto für die App Zählerheld auf eigener Seite (/zaehlerheld/): Nebenkostenabrechnungen eintragen oder aus dem PDF auslesen, Jahre vergleichen, mit der App abgleichen. Shortcode [zaehlerheld]. Nutzt WooCommerce für Konten und Bezahlung.
- * Version: 1.3.1
+ * Version: 1.4.0
  * Author: OneBerlin Media
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
 
-const ZHK_VERSION = '1.3.1';
+const ZHK_VERSION = '1.4.0';
 require __DIR__ . '/auslesen.php';
 
 /** Posten wie in der App (Bills.kt). Die Schlüssel stehen in gespeicherten Daten und dürfen sich nicht ändern. */
@@ -306,14 +306,21 @@ add_filter('wp_privacy_personal_data_erasers', function ($l) {
 // Knopf „App holen“: leitet immer zur neuesten Version. Ist sie nicht zu ermitteln, zum App-Store der Webseite.
 add_action('template_redirect', function () {
     if (!isset($_GET['zhk_app']) || !zhk_is_page()) return;
-    $to = get_transient('zhk_app');
+    $to = get_transient('zhk_apk');
     if (!$to) {
-        $r = wp_remote_get('https://raw.githubusercontent.com/mbverlagberlin-afk/energieverbrauch-app-fur-smarten-zahler/updates/latest.json', array('timeout' => 8));
+        $r = wp_remote_get('https://raw.githubusercontent.com/mbverlagberlin-afk/energieverbrauch-app-fur-smarten-zahler/updates/latest.json?t=' . intdiv(time(), 60), array('timeout' => 8));
         $j = is_wp_error($r) ? null : json_decode(wp_remote_retrieve_body($r), true); $to = $j['assets'][0]['browser_download_url'] ?? '';
-        if (strpos($to, 'https://raw.githubusercontent.com/mbverlagberlin-afk/') === 0) set_transient('zhk_app', $to, 2 * MINUTE_IN_SECONDS); else $to = home_url('/app-store/#zaehlerheld');
+        $head = strpos($to, 'https://raw.githubusercontent.com/mbverlagberlin-afk/') === 0 ? wp_remote_head($to, array('timeout' => 8)) : null;
+        if ($head && wp_remote_retrieve_response_code($head) === 200) set_transient('zhk_apk', $to, 2 * MINUTE_IN_SECONDS); else $to = home_url('/app-store/#zaehlerheld');
     }
     wp_redirect($to); exit; // phpcs:ignore
 }, 0);
+// Vorschaubild, wenn die Seite in sozialen Medien geteilt wird
+add_filter('jetpack_open_graph_tags', function ($t) {
+    if (!zhk_is_page()) return $t;
+    return array_merge($t, array('og:title' => 'Zählerheld: Strom, Heizung und Wasser im Griff', 'og:description' => 'Kostenlose Android-App für Verbrauch und Kosten. Dazu Nebenkostenabrechnungen auslesen und Jahre vergleichen.',
+        'og:image' => plugins_url('assets/vorschau.jpg', __FILE__), 'og:image:width' => 1200, 'og:image:height' => 630, 'og:image:alt' => 'Zählerheld auf dem Handy', 'twitter:card' => 'summary_large_image', 'twitter:image' => plugins_url('assets/vorschau.jpg', __FILE__)));
+}, 99);
 // Mit „Zählerheld“ im Hauptmenü bräuchte es sonst eine zweite Zeile.
 add_action('wp_head', function () { echo '<style>@media(min-width:1024px){body .ogs-header .ogs-navbar nav.primary-menu.primary-menu .wp-block-navigation__container{column-gap:14px}}</style>'; }, 99);
 function zhk_is_page() { return is_page((int) get_option('zhk_page')); }

@@ -20,6 +20,8 @@ $img = function ($file, $alt, $w, $h, $class = '', $lazy = true) use ($url) {
     <div class="zl-phones"><?php echo $img('app-nebenkosten.webp', 'Vergleich zweier Nebenkostenabrechnungen in der App', 520, 1118, 'zl-phone zl-back', false), $img('app-verbrauch.webp', 'Übersicht der App mit aktuellem Verbrauch, Kosten und Monatsverlauf', 520, 1118, 'zl-phone', false); ?></div>
   </div></section>
 
+  <?php require __DIR__ . '/teilen.php'; ?>
+
   <section class="zl-sec"><div class="zl-in">
     <h2>Das kann die App</h2>
     <div class="zl-grid">
