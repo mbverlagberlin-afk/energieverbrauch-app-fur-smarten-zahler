@@ -12,12 +12,14 @@ function hdp_license_user($key) {
 }
 add_action('rest_api_init', function () {
     register_rest_route('holdir-plus/v1', '/banner', array('methods' => 'POST', 'permission_callback' => '__return_true',
-        'args' => array('license_key' => array('type' => 'string', 'default' => '', 'maxLength' => 64), 'form' => array('type' => 'string', 'default' => 'breit', 'enum' => array('breit', 'handy', 'html'))),
+        'args' => array('license_key' => array('type' => 'string', 'default' => '', 'maxLength' => 64), 'form' => array('type' => 'string', 'default' => 'breit', 'enum' => array('breit', 'handy', 'html')), 'live' => array('type' => 'boolean', 'default' => false), 'ohne' => array('type' => 'array', 'items' => array('type' => 'integer'), 'maxItems' => 50, 'default' => array())),
         'callback' => function ($r) {
             // Nur das Banner geht zurück. Ob es einen Schlüssel gibt, verrät die Antwort nicht.
             // Klangblick meldet sich mit dem Zugang aus oneberlin-app-api.
             $plus = hdp_active(hdp_license_user((string) $r['license_key'])) || (function_exists('obapi_auth') && hdp_active(obapi_auth($r)));
-            $res = rest_ensure_response(array('banner' => $plus || !function_exists('zhk_offer') ? null : zhk_offer($r['form'])));
+            // Neue Fassungen zeigen das echte Banner, ältere ein Bild.
+            if ($r['live'] && function_exists('zhk_live')) $res = rest_ensure_response($plus ? array('banner' => null, 'fenster' => null) : zhk_live($r['form'], $r['ohne']));
+            else $res = rest_ensure_response(array('banner' => $plus || !function_exists('zhk_offer') ? null : zhk_offer($r['form'])));
             $res->header('Cache-Control', 'no-store'); return $res;
         }));
 });
