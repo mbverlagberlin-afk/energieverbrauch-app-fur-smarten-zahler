@@ -190,10 +190,10 @@ private fun BillForm(old: Bill?, latest: Bill?, onClose: () -> Unit) {
     var asking by remember { mutableStateOf(false) }
     val cost = remember { mutableStateMapOf<Post, String>().apply { old?.items?.forEach { (p, i) -> put(p, plain(i.cost)) } } }
     val usage = remember { mutableStateMapOf<Post, String>().apply { old?.items?.forEach { (p, i) -> i.usage?.let { put(p, plain(it)) } } } }
-    val fine = (cost.values + usage.values + prepaid).all { it.isBlank() || parseNumber(it) != null }
+    val fine = (cost.values + usage.values + prepaid).all { it.isBlank() || parseNumber(it, true) != null }
     // Verbrauch ohne Kosten ginge beim Speichern verloren
     val lonely = Post.entries.firstOrNull { !usage[it].isNullOrBlank() && cost[it].isNullOrBlank() }
-    val items = Post.entries.mapNotNull { p -> cost[p]?.let(::parseNumber)?.let { p to Item(it, usage[p]?.let(::parseNumber)) } }.toMap()
+    val items = Post.entries.mapNotNull { p -> cost[p]?.let { parseNumber(it, true) }?.let { c -> p to Item(c, usage[p]?.let { parseNumber(it, true) }) } }.toMap()
     FormPage(if (old == null) "Neue Abrechnung" else "Abrechnung", onClose, form = {
         Text("Zeitraum", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -214,7 +214,7 @@ private fun BillForm(old: Bill?, latest: Bill?, onClose: () -> Unit) {
         if (items.isNotEmpty()) Row(Modifier.fillMaxWidth()) { Text("Summe", Modifier.weight(1f), fontWeight = FontWeight.Bold); Text(euro(items.values.sumOf { it.cost }), fontWeight = FontWeight.Bold) }
     }) {
         Button({
-            val b = Bill(from, to, items, parseNumber(prepaid), old?.id ?: 0)
+            val b = Bill(from, to, items, parseNumber(prepaid, true), old?.id ?: 0)
             scope.launch(Dispatchers.IO) { Db.get(ctx).putBill(b) }.invokeOnCompletion { onClose() }
         }, Modifier.fillMaxWidth().height(48.dp), enabled = fine && lonely == null && items.isNotEmpty() && to > from) { Text("Speichern") }
         if (old != null) TextButton({ asking = true }) { Text("Abrechnung löschen", color = c.error) }

@@ -136,7 +136,9 @@ try:
     if '123,456' not in ' '.join(t): fail('Zählerstand 123,456 nicht erkannt')
     tap('Speichern'); wait('Gespeichert'); wait('Bisherige Ablesungen'); shot('9_gespeichert')
     # Nebenkosten: eine Abrechnung von Hand eintragen
-    tap('Nebenkosten'); wait('Was ist teurer geworden'); tap('Abrechnung eintragen'); wait('Dein Anteil'); tap('Heizung'); sh('input text 1480,50'); sh('input keyevent 111'); time.sleep(1)
+    tap('Nebenkosten'); wait('Was ist teurer geworden'); tap('Abrechnung eintragen'); wait('Dein Anteil'); tap('Heizung'); sh('input text 1480,50'); time.sleep(1)
+    # Bleibt die Tastatur offen, tippt das Wischen Ziffern ins Feld.
+    if b'mInputShown=true' in adb('shell', 'dumpsys', 'input_method'): sh('input keyevent 4'); time.sleep(1)
     for _ in range(6):
         if 'Speichern' in texts(): break
         runter()

@@ -111,6 +111,7 @@ class LogicTest {
 
     @Test fun zahlen() {
         assertEquals(1234.56, parseNumber("1.234,56")!!, 1e-9); assertEquals(1234.5, parseNumber("1234.5")!!, 1e-9)
+        assertEquals(6400.0, parseNumber("6.400", true)!!, 1e-9); assertEquals(6.4, parseNumber("6.400")!!, 1e-9); assertEquals(43.25, parseNumber("43.25", true)!!, 1e-9); assertEquals(0.125, parseNumber("0.125", true)!!, 1e-9)
         assertNull(parseNumber("abc")); assertNull(parseNumber("-3")); assertEquals("1234,567", plain(1234.567))
         assertEquals("120" to "Liter", amount(Kind.WASSER, .12))
     }

@@ -77,9 +77,11 @@ fun amount(kind: Kind, v: Double): Pair<String, String> =
 
 fun euro(v: Double): String = String.format(Locale.GERMANY, "%,.2f €", v)
 
-/** Liest „1.234,56“, „1234,56“ und „1234.56“. */
-fun parseNumber(s: String): Double? {
+private val grouped = Regex("""[1-9]\d{0,2}(\.\d{3})+""")
+
+/** Liest „1.234,56“, „1234,56“ und „1234.56“. Mit [bill] ist „6.400“ wie auf einer Abrechnung sechstausendvierhundert, bei Zählern bleibt es 6,4. */
+fun parseNumber(s: String, bill: Boolean = false): Double? {
     val t = s.trim().replace(" ", "")
-    val u = if (',' in t) t.replace(".", "").replace(',', '.') else t
+    val u = if (',' in t || (bill && grouped.matches(t))) t.replace(".", "").replace(',', '.') else t
     return u.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
 }
