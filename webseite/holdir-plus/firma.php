@@ -9,7 +9,7 @@ add_action('init', function () {
     foreach (HDP_FIRMA as $k => $x) {
         $p = new WC_Product_Simple();
         $p->set_name($x[0]); $p->set_regular_price($x[1]); $p->set_virtual(true); $p->set_sold_individually(true); $p->set_catalog_visibility('hidden');
-        $p->set_short_description('Alles für Unternehmen in einem Paket: Werbung auf der Webseite, in der App Zählerheld, im Radio und im Streaming, Affiliate Pro mit Partnershop und Makler Profi. Endet von selbst.');
+        $p->set_short_description('Alles für Unternehmen in einem Paket: Werbung auf der Webseite, in der App Zählerheld, im Radio und im Streaming, Partnerprogramm mit Vermittlung von Werbepartnern und Makler Profi. Endet von selbst.');
         // So legt OneStream beim Bezahlen das Werbe-Abo an, oder verlängert ein laufendes der Stufe Komplett.
         foreach (array('_obs_package' => 'yes', '_obs_package_channels' => array('web', 'radio', 'stream'), '_obs_package_days' => $x[2], '_obs_tier' => 'komplett') as $m => $v) $p->update_meta_data($m, $v);
         $ids[$k] = $p->save();

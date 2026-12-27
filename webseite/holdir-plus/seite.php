@@ -12,7 +12,7 @@ add_action('template_redirect', function () {
 
 add_action('wp_enqueue_scripts', function () {
     $p = get_post(); if (!is_singular() || !$p || !preg_match('/\[(holdir_plus|obi_|obm_)/', $p->post_content)) return;
-    wp_enqueue_style('holdir-plus', plugins_url('plus.css', __FILE__), array(), '1.3.0');
+    wp_enqueue_style('holdir-plus', plugins_url('plus.css', __FILE__), array(), '1.3.1');
 });
 
 // Platzhalter erst ganz am Ende füllen, damit niemand Werbung mitten in die Seite setzt.
@@ -51,16 +51,16 @@ function hdp_page_html() {
     $list = function ($a) { return '<ul><li>' . implode('</li><li>', array_map('esc_html', $a)) . '</li></ul>'; };
     $rows = array(array('Werbung', 'ja', 'keine'), array('Top-Anzeigen bei HolDirGebraucht', '1 im Jahr, 7 Tage', '3 weitere, bis 30 Tage'), array('Premium bei HolDirImmo', '1 Objekt im Jahr', '1 weiteres Objekt'), array('Rundumheld für 1 Windows-PC', 'enthalten', 'enthalten'), array('Nebenkosten auslesen mit Zählerheld', 'enthalten', 'enthalten'), array('Preis', '0 €', hdp_price() . ' im Jahr'));
     $biz = array(
-        array('Werbebanner', 'Dein Banner erscheint auf unserer Webseite und in der App Zählerheld.'),
-        array('Radio und Streaming', 'Dein Spot läuft im Radioprogramm und im Streaming.'),
-        array('Affiliate Pro', 'Partner bewerben deine Produkte. Mit eigenen Produkten im Partnershop, Tracking und Berichten, ohne Obergrenze bei den Produkten.'),
+        array('Deine Werbung', 'Du lädst dein Banner selbst hoch. Es erscheint auf unserer Webseite und in unserer App Zählerheld.'),
+        array('Radio und Streaming', 'Du lädst deinen Spot hoch. Er läuft in unserem Radioprogramm und im Streaming.'),
+        array('Partner finden', 'Wir bringen dich mit Partnern zusammen, die deine Produkte bewerben. Du legst dein Partnerprogramm und die Provision selbst fest. Tracking, Berichte und unbegrenzt viele Produkte sind dabei.'),
         array('Makler Profi', 'Bis zu 50 Immobilien gleichzeitig bei HolDirImmo, alle mit Premium-Platz.'),
     );
     $faq = array(
         'Verlängert sich das Paket von selbst?' => 'Nein. Du zahlst einmal für die gewählte Laufzeit. Du musst nichts kündigen. Wenn du weitermachen möchtest, holst du es neu.',
         'Privat: Wie löse ich eine Top-Anzeige oder Premium ein?' => 'Wähle bei deiner Anzeige oder deinem Objekt wie gewohnt Top-Anzeige oder Premium. An der Kasse steht dann 0,00 €. Was noch frei ist, siehst du in deinem Kundenkonto.',
         'Unternehmen: Wie geht es nach dem Kauf weiter?' => 'Du lädst Banner und Spot in deinem Kundenkonto unter „Meine Werbung“ hoch. Wir prüfen das Material und schalten es frei. Die Laufzeit der Werbung beginnt mit der Freigabe.',
-        'Unternehmen: Brauche ich für Affiliate ein eigenes Konto?' => 'Ja, ein kostenloses Händlerkonto mit derselben E-Mail-Adresse wie bei der Bestellung.',
+        'Unternehmen: Wie funktioniert das Partnerprogramm?' => 'Wir vermitteln zwischen dir und den Partnern. Verkäufer bleibst du, und du gibst die Verkäufe selbst frei. Du brauchst dafür ein kostenloses Händlerkonto. Nutze dabei dieselbe E-Mail-Adresse wie bei der Bestellung.',
         'Ich habe schon ein einzelnes Paket gebucht. Was passiert damit?' => 'Es läuft ganz normal bis zum Ende der bezahlten Zeit weiter.',
     );
     ob_start(); ?>
@@ -70,7 +70,7 @@ function hdp_page_html() {
     <section class="hdp-m" id="privat"><h2>Privat</h2><p class="hdp-pr"><strong><?php echo esc_html(hdp_price()); ?></strong> für 1 Jahr</p><?php echo $list(array('Keine Werbung auf der Webseite und in Zählerheld', '3 Top-Anzeigen bei HolDirGebraucht, bis 30 Tage', '1 Immobilien-Premium für 90 Tage', 'Rundumheld für deinen Windows-PC', 'Nebenkosten auslesen mit Zählerheld')); // phpcs:ignore
       if ($sum) echo '<p class="hdp-small">Top-Anzeigen und Premium kosten einzeln bis zu ' . esc_html(hdp_euro($sum[2])) . '.</p>';
       if ($on) echo '<p class="hdp-on">Läuft bis ' . esc_html(wp_date('d.m.Y', hdp_until($uid))) . '</p>'; elseif ($sale) echo '<a class="hdp-btn" href="' . esc_url(hdp_buy_url()) . '">Privat holen</a>'; ?></section>
-    <?php if ($m && $y) : ?><section class="hdp-m hdp-dark" id="unternehmen"><h2>Unternehmen</h2><p class="hdp-pr"><strong><?php echo esc_html(hdp_euro((float) $m->get_price())); ?></strong> für 1 Monat</p><p class="hdp-small">oder <?php echo esc_html(hdp_euro((float) $y->get_price())); ?> für 1 Jahr, das sind 12 Monate zum Preis von 10</p><?php echo $list(array('Banner auf der Webseite und in Zählerheld', 'Spot im Radio und im Streaming', 'Affiliate Pro mit Produkten im Partnershop', 'Makler Profi für bis zu 50 Immobilien', 'Statistik im Kundenkonto')); // phpcs:ignore
+    <?php if ($m && $y) : ?><section class="hdp-m hdp-dark" id="unternehmen"><h2>Unternehmen</h2><p class="hdp-pr"><strong><?php echo esc_html(hdp_euro((float) $m->get_price())); ?></strong> für 1 Monat</p><p class="hdp-small">oder <?php echo esc_html(hdp_euro((float) $y->get_price())); ?> für 1 Jahr, das sind 12 Monate zum Preis von 10</p><?php echo $list(array('Banner auf der Webseite und in Zählerheld', 'Spot im Radio und im Streaming', 'Partnerprogramm: Wir vermitteln dir Werbepartner', 'Makler Profi für bis zu 50 Immobilien', 'Statistik im Kundenkonto')); // phpcs:ignore
       if ($one > (float) $m->get_price()) echo '<p class="hdp-small">Einzeln kostet das ' . esc_html(hdp_euro($one)) . ' im Monat.</p>'; ?><div class="hdp-btns"><a class="hdp-btn" href="<?php echo esc_url(hdp_buy_url('m')); ?>">1 Monat holen</a><a class="hdp-btn hdp-btn2" href="<?php echo esc_url(hdp_buy_url('y')); ?>">1 Jahr holen</a></div></section><?php endif; ?>
   </div>
   <p class="hdp-small hdp-c">Preise inkl. gesetzlicher Umsatzsteuer. Du zahlst einmal, jedes Paket endet von selbst.</p>
