@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HolDir Plus
  * Description: Zwei Pakete, eines für Privat und eines für Unternehmen (Werbung, Affiliate, Makler). Privat: ohne Werbung, dazu Top-Anzeigen und Immobilien-Premium. Gibt außerdem jedem Kunden seine kostenlosen Leistungen im Jahr und macht Rundumheld kostenlos. Verändert nur Preise im Warenkorb, freigeschaltet wird wie bisher durch OneBerlin Markt, OneBerlin Immobilien und den Lizenzserver. Shortcode [holdir_plus].
- * Version: 1.3.1
+ * Version: 1.4.0
  * Author: OneBerlin Media
  * Requires PHP: 7.4
  */
@@ -158,3 +158,4 @@ add_action('init', function () {
 require __DIR__ . '/firma.php';
 require __DIR__ . '/seite.php';
 require __DIR__ . '/abos.php';
+require __DIR__ . '/banner.php';
