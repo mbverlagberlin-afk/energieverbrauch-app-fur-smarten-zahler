@@ -141,6 +141,26 @@ class ScreenTest {
         assertEquals("Zählerheld", ctx.applicationInfo.loadLabel(ctx.packageManager).toString())
     }
 
+    @Test fun nebenkosten() {
+        seed(); rule.setContent { AppTheme(false) { Root() } }
+        rule.onNodeWithText("Nebenkosten").performClick(); await("Was ist teurer geworden?"); shot("20_nebenkosten_leer")
+        rule.onNodeWithText("Abrechnung eintragen").performClick(); await("Dein Anteil")
+        rule.onNodeWithText("Speichern").assertIsNotEnabled()
+        rule.onAllNodesWithText("Verbrauch")[0].performScrollTo().performClick().performTextInput("12500"); await("Heizung: Bitte auch die Kosten")
+        rule.onNodeWithText("Speichern").assertIsNotEnabled()
+        rule.onNodeWithText("Heizung").performScrollTo().performClick().performTextInput("1.480,50"); shot("21_nebenkosten_form")
+        rule.onNodeWithText("Vorauszahlungen zusammen").performScrollTo().performClick().performTextInput("1400")
+        rule.onNodeWithText("Speichern").performScrollTo().assertIsEnabled().performClick(); await("Nachzahlung 80,50 €")
+        val y = LocalDate.now().year - 1
+        fun old(n: Int, f: Double) = Bill(LocalDate.of(y - n, 1, 1), LocalDate.of(y - n, 12, 31), mapOf(Post.HEIZUNG to Item(1250 * f, 13100.0), Post.WASSER to Item(168.0 * f, 62.0), Post.MUELL to Item(96.0), Post.VERSICHERUNG to Item(210 * f), Post.HAUSWART to Item(185.0)), 1900.0)
+        val db = Db.get(ctx); db.putBill(old(1, 1.0)); db.putBill(old(2, .9))
+        db.putBill(db.bills().first().let { it.copy(items = it.items + mapOf(Post.WASSER to Item(181.0, 64.0), Post.MUELL to Item(96.2), Post.VERSICHERUNG to Item(268.0), Post.HAUSWART to Item(172.0)), prepaid = 1900.0) })
+        await("Teurer geworden"); await("Günstiger geworden"); shot("22_nebenkosten"); rule.onNodeWithText("Alle Jahre").performScrollTo(); shot("23_nebenkosten_jahre")
+        rule.onNodeWithText("Abrechnung $y bearbeiten").performScrollTo().performClick(); await("Abrechnung löschen")
+        rule.onNodeWithText("Abrechnung löschen").performScrollTo().performClick(); await("Abrechnung $y löschen?"); rule.onNodeWithText("Löschen").performClick()
+        rule.waitUntil(10_000) { db.bills().size == 2 }
+    }
+
     @Test fun leer() {
         rule.setContent { AppTheme(false) { Root() } }
         await("Womit"); shot("0_start")

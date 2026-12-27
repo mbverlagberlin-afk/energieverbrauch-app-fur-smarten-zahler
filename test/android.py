@@ -135,6 +135,12 @@ try:
     t = wait('Vom Foto', 60); shot('8_foto')
     if '123,456' not in ' '.join(t): fail('Zählerstand 123,456 nicht erkannt')
     tap('Speichern'); wait('Gespeichert'); wait('Bisherige Ablesungen'); shot('9_gespeichert')
+    # Nebenkosten: eine Abrechnung von Hand eintragen
+    tap('Nebenkosten'); wait('Was ist teurer geworden'); tap('Abrechnung eintragen'); wait('Dein Anteil'); tap('Heizung'); sh('input text 1480,50'); sh('input keyevent 111'); time.sleep(1)
+    for _ in range(6):
+        if 'Speichern' in texts(): break
+        runter()
+    tap('Speichern'); wait('1.480,50'); shot('10_nebenkosten')
     if P in adb('logcat', '-d', '-b', 'crash').decode(errors='replace'): fail('Absturz im Protokoll')
     print('Google-Versand:', re.findall(r"Transport backend '[^']*' is not registered", adb('logcat', '-d').decode(errors='replace'))[:1] or 'kein Hinweis im Protokoll')
     print('ALLES BESTANDEN')

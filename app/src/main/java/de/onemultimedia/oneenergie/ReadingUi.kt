@@ -190,7 +190,7 @@ fun plain(v: Double): String = java.text.DecimalFormat("0.###", java.text.Decima
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DayPicker(day: LocalDate, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
+internal fun DayPicker(day: LocalDate, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
     val s = rememberDatePickerState(day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), selectableDates = object : SelectableDates {
         override fun isSelectableDate(utcTimeMillis: Long) = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate() <= LocalDate.now()
     })

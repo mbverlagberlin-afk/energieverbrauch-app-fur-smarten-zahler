@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import java.time.LocalDate
 
-class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db", null, 2) {
+class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db", null, 3) {
     companion object {
         @Volatile private var instance: Db? = null
         fun get(ctx: Context) = instance ?: synchronized(this) { instance ?: Db(ctx.applicationContext).also { instance = it } }
@@ -34,13 +34,24 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db",
         )
         db.execSQL("CREATE TABLE readings(id INTEGER PRIMARY KEY AUTOINCREMENT, meter_id INTEGER NOT NULL REFERENCES meters(id) ON DELETE CASCADE, ts INTEGER NOT NULL, value REAL NOT NULL)")
         db.execSQL("CREATE INDEX readings_ts ON readings(meter_id, ts)")
-        createPrices(db)
+        createPrices(db); createBills(db)
     }
+
+    private fun createBills(db: SQLiteDatabase) = db.execSQL("CREATE TABLE bills(id INTEGER PRIMARY KEY AUTOINCREMENT, start INTEGER NOT NULL, data TEXT NOT NULL)")
+
+    /** Neueste zuerst. */
+    fun bills(): List<Bill> = readableDatabase.rawQuery("SELECT id,data FROM bills ORDER BY start DESC, id DESC", null).use { c -> buildList { while (c.moveToNext()) add(Bill.parse(c.getLong(0), c.getString(1))) } }
+    fun putBill(b: Bill) {
+        val v = ContentValues().apply { put("start", b.from.toEpochDay()); put("data", b.json()) }
+        if (b.id == 0L) writableDatabase.insertOrThrow("bills", null, v) else writableDatabase.update("bills", v, "id=?", arrayOf("${b.id}"))
+        changed()
+    }
+    fun deleteBill(id: Long) { writableDatabase.delete("bills", "id=?", arrayOf("$id")); changed() }
 
     // Börsenpreis in Euro je kWh, ohne Aufschläge
     private fun createPrices(db: SQLiteDatabase) = db.execSQL("CREATE TABLE prices(ts INTEGER PRIMARY KEY, secs INTEGER NOT NULL, eur REAL NOT NULL)")
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) createPrices(db) }
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) createPrices(db); if (old < 3) createBills(db) }
 
     fun meters(): List<Meter> = readableDatabase.rawQuery("SELECT id,kind,name,unit,factor,connection_id,remote_id FROM meters ORDER BY id", null).use { c ->
         buildList {

@@ -62,7 +62,7 @@ fun Root() {
     BackHandler(tab != 0 || detail != null) { if (tab != 0) tab = 0 else detail = null }
     Scaffold(bottomBar = {
         NavigationBar {
-            listOf("Übersicht" to R.drawable.i_bar_chart, "Ablesen" to R.drawable.i_speed, "Einstellungen" to R.drawable.i_settings).forEachIndexed { i, (t, icon) ->
+            listOf(Triple(0, "Übersicht", R.drawable.i_bar_chart), Triple(1, "Ablesen", R.drawable.i_speed), Triple(3, "Nebenkosten", R.drawable.i_receipt), Triple(2, "Einstellungen", R.drawable.i_settings)).forEach { (i, t, icon) ->
                 NavigationBarItem(tab == i, { if (tab == i) detail = null; tab = i }, { Icon(painterResource(icon), null) }, label = { Text(t) })
             }
         }
@@ -71,6 +71,7 @@ fun Root() {
             when (tab) {
                 0 -> UsageScreen(detail, period, anchor, { detail = it }, { period = it }, { d -> day = d.toString().takeIf { d != LocalDate.now() } }, { tab = it })
                 1 -> ReadingScreen()
+                3 -> BillsScreen()
                 else -> SettingsScreen()
             }
         }

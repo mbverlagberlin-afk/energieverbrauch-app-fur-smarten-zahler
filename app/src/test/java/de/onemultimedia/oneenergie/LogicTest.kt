@@ -68,6 +68,25 @@ class LogicTest {
         days(h, 365, 50.0); Stats.outlook(ctx, Kind.HEIZUNG, t)!!.let { assertEquals(18250.0, it.total!!, 1e-6); assertNull(it.cost) }
     }
 
+    @Test fun abrechnungenVergleichen() {
+        fun year(y: Int, h: Item, w: Item, trash: Double, prepaid: Double?) = Bill(LocalDate.of(y, 1, 1), LocalDate.of(y, 12, 31), mapOf(Post.HEIZUNG to h, Post.WASSER to w, Post.MUELL to trash.let { Item(it) }), prepaid)
+        val a = year(2024, Item(1000.0, 10000.0), Item(100.0, 50.0), 80.0, 1200.0); val b = year(2025, Item(1080.0, 9000.0), Item(90.0, 45.0), 80.5, 1200.0)
+        db.putBill(a); db.putBill(b.copy(items = b.items + (Post.AUFZUG to Item(60.0))))
+        val (n, o) = db.bills(); assertEquals("2025", n.title); assertEquals(110.5, n.due!!, 1e-9); assertEquals(a.items, o.items)
+        val c = Bills.compare(n, o)
+        val h = c.changes.first(); assertEquals(Post.HEIZUNG, h.post); assertEquals(80.0, h.diff, 1e-9); assertEquals(-.1, h.usage!!, 1e-9); assertEquals(.2, h.price!!, 1e-9)
+        assertEquals(Post.WASSER, c.changes.last().post); assertTrue(c.changes[1].same); assertFalse(c.scaled); assertEquals(listOf(Post.AUFZUG), c.added)
+        // Halbes Jahr gegen ganzes Jahr
+        val half = Bill(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 6, 30), mapOf(Post.MUELL to Item(40.0)), null)
+        Bills.compare(half, o).let { assertTrue(it.scaled); assertTrue(it.changes.single().same); assertNull(half.due) }
+        // Eigene Zähler: erst mit lückenlosen Werten gibt es einen Vergleich
+        val m = db.addMeter(Kind.HEIZUNG, "H", "kWh", 1.0)
+        fun use(from: Long) = db.putUsage(m, "D", (from until 365L).associate { n.from.plusDays(it).toEpochDay() to 24.0 })
+        use(60); assertTrue(Bills.check(ctx, n).isEmpty())
+        use(0); Bills.check(ctx, n).single().let { assertEquals(9000.0, it.billed, 1e-9); assertEquals(8760.0, it.measured, 1e-6) }
+        db.deleteBill(n.id); assertEquals(1, db.bills().size)
+    }
+
     @Test fun nurEineAblesung() {
         val m = db.addMeter(Kind.WASSER, "W", "m³", 1.0); db.addReading(m, noon(LocalDate.now().minusDays(2)), 5.0)
         val s = Stats.summary(ctx, Kind.WASSER, Period.JAHR, LocalDate.now())
