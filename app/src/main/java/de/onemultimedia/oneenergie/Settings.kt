@@ -98,6 +98,10 @@ class Settings(ctx: Context) {
     val account: String? get() = p.getString("konto", null)
     val accountMail: String get() = p.getString("konto_mail", null).orEmpty()
     /** Hinweis auf ein eigenes Angebot, wie ihn das Konto beim Abgleich mitschickt. */
+    /** Ende von HolDir Plus als Datum, leer ohne Plus. */
+    var accountPlus: String
+        get() = p.getString("accountPlus", null).orEmpty()
+        set(v) = p.edit().putString("accountPlus", v).apply()
     var accountOffer: String?
         get() = p.getString("accountOffer", null)
         set(v) = p.edit().putString("accountOffer", v).apply()

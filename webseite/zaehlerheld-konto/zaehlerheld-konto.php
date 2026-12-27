@@ -2,13 +2,13 @@
 /**
  * Plugin Name: Zählerheld Konto
  * Description: Kundenkonto für die App Zählerheld auf eigener Seite (/zaehlerheld/): Nebenkostenabrechnungen eintragen oder aus dem PDF auslesen, Jahre vergleichen, mit der App abgleichen. Shortcode [zaehlerheld]. Nutzt WooCommerce für Konten und Bezahlung.
- * Version: 1.7.2
+ * Version: 1.8.0
  * Author: OneBerlin Media
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
 
-const ZHK_VERSION = '1.7.2';
+const ZHK_VERSION = '1.8.0';
 require __DIR__ . '/auslesen.php';
 
 /** Posten wie in der App (Bills.kt). Die Schlüssel stehen in gespeicherten Daten und dürfen sich nicht ändern. */
@@ -189,7 +189,7 @@ function zhk_store($user_id, $b) {
 }
 
 // ---------- Auslesungen ----------
-// Kostenlos für alle, bezahlt durch Eigenwerbung. Die Grenze schützt nur vor Missbrauch. Früher gekauftes Guthaben gilt weiter.
+// Kostenlos für alle, bezahlt durch Werbebanner. Die Grenze schützt nur vor Missbrauch. Früher gekauftes Guthaben gilt weiter.
 const ZHK_FREE = 20;
 function zhk_reads($user_id) { return array_values(array_filter((array) get_user_meta($user_id, 'zhk_reads', true), function ($t) { return is_int($t) && $t > time() - YEAR_IN_SECONDS; })); }
 function zhk_credits($user_id) { return (int) get_user_meta($user_id, 'zhk_credits', true) + max(0, ZHK_FREE - count(zhk_reads($user_id))); }
@@ -225,7 +225,7 @@ function zhk_permission(WP_REST_Request $r) {
     if ($token) { $id = zhk_token_user($token); wp_set_current_user($id); }
     return is_user_logged_in() ? true : new WP_Error('zhk_login', 'Bitte neu anmelden.', array('status' => 401));
 }
-function zhk_state() { $id = get_current_user_id(); return array('bills' => zhk_bills($id), 'credits' => zhk_credits($id), 'offer' => zhk_offer(), 'email' => wp_get_current_user()->user_email); }
+function zhk_state() { $id = get_current_user_id(); return array('bills' => zhk_bills($id), 'credits' => zhk_credits($id), 'offer' => zhk_offer(), 'plus' => (string) apply_filters('zhk_plus', '', $id), 'email' => wp_get_current_user()->user_email); }
 
 add_action('rest_api_init', function () {
     $route = function ($path, $method, $call, $open = false) {

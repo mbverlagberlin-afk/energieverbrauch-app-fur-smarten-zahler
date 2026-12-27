@@ -144,6 +144,7 @@ add_filter('the_content', function ($c) {
 }, 9990);
 
 // ---------- Ohne Werbung ----------
+add_filter('zhk_plus', function ($until, $id) { return hdp_active($id) ? wp_date('d.m.Y', hdp_until($id)) : $until; }, 10, 2);
 add_filter('zhk_show_ads', function ($show) { return $show && !hdp_active(get_current_user_id()); });
 add_action('init', function () {
     if (!hdp_active(get_current_user_id())) return;

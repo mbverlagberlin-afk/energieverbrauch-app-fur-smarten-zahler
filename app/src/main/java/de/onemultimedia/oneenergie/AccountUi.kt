@@ -92,25 +92,18 @@ fun ReadCard(problem: String?, onAccount: () -> Unit, onFound: (Found) -> Unit) 
 
 private fun creditText(n: Int) = if (n == 1) "Noch 1 Auslesung frei" else "Noch $n Auslesungen frei"
 
-/** Werbung für eigene Produkte und für Firmen, die direkt gebucht haben. Sie bezahlt das kostenlose Auslesen. Kein Werbenetzwerk. */
+/** Werbebanner aus dem Werbebereich der Webseite: eigene und die von Firmen mit Werbe-Abo. Nur das Bild, kein Werbenetzwerk. */
 @Composable
-fun OfferCard() {
+fun AdBanner() {
     val c = LocalPalette.current; val link = LocalUriHandler.current
-    val (offer) = loaded { x -> listOf(Settings(x).run { if (account == null) null else Account.offer(accountOffer) }) } ?: return
-    if (offer == null) return
-    val picture by produceState<Bitmap?>(null, offer.image) { value = offer.image?.let { Account.picture(it) } }
-    LaunchedEffect(offer.ad) { if (offer.ad > 0) Account.seen(offer.ad) }
-    CardBox {
-        Text(offer.label, color = c.ink2, fontSize = 13.sp)
-        if (offer.ad > 0) picture?.let { Image(it.asImageBitmap(), offer.title, Modifier.fillMaxWidth().heightIn(max = 220.dp).clickable { link.openUri(offer.url) }, contentScale = ContentScale.Fit) }
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (offer.ad == 0) picture?.let { Image(it.asImageBitmap(), null, Modifier.size(64.dp, 92.dp), contentScale = ContentScale.Fit) }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(offer.title, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                if (offer.text.isNotEmpty()) Text(offer.text, color = c.ink2, fontSize = 14.sp)
-            }
-        }
-        OutlinedButton({ link.openUri(offer.url) }, Modifier.fillMaxWidth().height(48.dp)) { Text(offer.button) }
+    val (ad) = loaded { x -> listOf(Settings(x).run { if (account == null) null else Account.banner(accountOffer) }) } ?: return
+    if (ad == null) return
+    val picture by produceState<Bitmap?>(null, ad.image) { value = Account.picture(ad.image) }
+    val shown = picture ?: return
+    LaunchedEffect(ad.ad) { Account.seen(ad.ad) }
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+        Text(ad.label, color = c.ink2, fontSize = 12.sp)
+        Image(shown.asImageBitmap(), ad.title, Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(12.dp)).clickable { link.openUri(ad.url) }, contentScale = ContentScale.Fit)
     }
 }
 
@@ -134,6 +127,7 @@ fun AccountScreen(onBills: () -> Unit) {
                 Text("Angemeldet als", color = soft, fontSize = 14.sp)
                 Text(mail.orEmpty(), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text(creditText(credits), color = soft, fontSize = 14.sp)
+                Settings(ctx).accountPlus.takeIf { it.isNotEmpty() }?.let { Text("HolDir Plus bis $it, ohne Werbung", color = Color.White, fontSize = 14.sp) }
             } else {
                 Text("Dein Zählerheld-Konto", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text("Lass deine Nebenkostenabrechnung kostenlos auslesen. Mit dem Konto siehst du deine Abrechnungen auch auf der Webseite.", color = soft)
@@ -147,7 +141,7 @@ fun AccountScreen(onBills: () -> Unit) {
             Button(onBills, Modifier.fillMaxWidth().height(48.dp)) { Text(if (count == 0) "Abrechnung hinzufügen" else "Abrechnungen ansehen") }
             OutlinedButton({ link.openUri(Account.PAGE) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Konto auf der Webseite öffnen") }
         }
-        OfferCard()
+        AdBanner()
         CardBox {
             Text("Zählerstände und Verbrauch bleiben auf dem Handy. Im Konto liegen nur die Werte deiner Nebenkostenabrechnungen.", color = c.ink2, fontSize = 14.sp)
             Row { TextButton({ scope.launch { Account.logout(ctx) } }) { Text("Abmelden") }; TextButton({ deleting = true }) { Text("Konto löschen", color = c.error) } }

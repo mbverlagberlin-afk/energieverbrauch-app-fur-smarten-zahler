@@ -83,7 +83,7 @@ fun BillsScreen(onAccount: () -> Unit) {
         }
         Button({ adding = true }, Modifier.fillMaxWidth().height(48.dp)) { Text("Abrechnung eintragen") }
         ReadCard(problem, onAccount) { found = it }
-        OfferCard()
+        AdBanner()
         if (b != null) Text("Der Vergleich hilft beim Einordnen und ersetzt keine Rechtsberatung.", color = c.ink2, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
     }

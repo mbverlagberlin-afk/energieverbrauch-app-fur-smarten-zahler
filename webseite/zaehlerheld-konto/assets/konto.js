@@ -88,9 +88,8 @@
   let counted = 0;
   function offer() {
     const o = state.offer; if (!o) return null;
-    if (o.ad && counted !== o.ad) { counted = o.ad; fetch(Z.hit, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'view', id: o.ad }) }).catch(() => {}); }
-    const link = kid => el('a', { href: o.url, target: '_blank', rel: o.ad ? 'sponsored noopener' : 'noopener' }, kid), img = o.image !== '' && el('img', { src: o.image, alt: o.ad ? o.title : '', loading: 'lazy' });
-    return el('aside', { class: 'zhk-card zhk-offer' + (o.ad ? ' zhk-ad' : ''), 'aria-label': o.label }, o.ad ? link(img) : img, el('div', {}, el('small', {}, o.label), el('strong', {}, o.title), o.text && el('p', {}, o.text), link(o.button)));
+    if (counted !== o.ad) { counted = o.ad; fetch(Z.hit, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'view', id: o.ad }) }).catch(() => {}); }
+    return el('aside', { class: 'zhk-card zhk-ad', 'aria-label': o.label }, el('small', {}, o.label), el('a', { href: o.url, target: '_blank', rel: 'sponsored noopener' }, el('img', { src: o.image, alt: o.title, loading: 'lazy' })));
   }
 
   async function text(file) {

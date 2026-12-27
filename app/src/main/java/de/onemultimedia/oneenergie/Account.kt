@@ -78,21 +78,21 @@ object Account {
                 val db = Db.get(ctx); val out = db.billsOut()
                 val j = if (out.length() == 0) request(ctx, "bills", "GET") else request(ctx, "bills", "POST", JSONObject().put("bills", out))
                 db.billsIn(j.getJSONArray("bills").objects())
-                Settings(ctx).accountCredits = j.getInt("credits"); Settings(ctx).accountOffer = j.optJSONObject("offer")?.toString(); Db.changed(); null
+                Settings(ctx).accountCredits = j.getInt("credits"); Settings(ctx).accountOffer = j.optJSONObject("offer")?.toString(); Settings(ctx).accountPlus = j.optString("plus"); Db.changed(); null
             } catch (e: ProviderException) { e.message } catch (e: Refused) { e.message } catch (e: JSONException) { "Das Konto hat eine unerwartete Antwort geschickt." }
         }
     }
 
-    class Offer(val ad: Int, val label: String, val title: String, val text: String, val button: String, val url: String, val image: String?)
+    class Banner(val ad: Int, val label: String, val title: String, val url: String, val image: String)
 
-    /** Links und Bilder kommen nur von der eigenen Webseite. Auch gebuchte Firmenbanner laufen über sie. */
-    internal fun offer(json: String?): Offer? = try {
-        json?.let { JSONObject(it) }?.run { Offer(optInt("ad"), getString("label"), getString("title"), optString("text"), getString("button"), getString("url"), optString("image").takeIf { it.startsWith(own) }) }?.takeIf { it.url.startsWith(own) }
+    /** Links und Bilder kommen nur von der eigenen Webseite. Auch die Banner der Firmen laufen über sie. */
+    internal fun banner(json: String?): Banner? = try {
+        json?.let { JSONObject(it) }?.run { Banner(getInt("ad"), getString("label"), getString("title"), getString("url"), getString("image")) }?.takeIf { it.url.startsWith(own) && it.image.startsWith(own) }
     } catch (e: JSONException) { null }
 
     internal var own = "https://oneberlinmedia.de/"
 
-    /** Banner laden. Ohne Bild bleibt der Text stehen. */
+    /** Bannerbild laden. Ohne Bild erscheint keine Werbung. */
     suspend fun picture(url: String): Bitmap? = withContext(Dispatchers.IO) {
         try {
             http.newCall(Request.Builder().url(url).build()).execute().use { a ->

@@ -176,9 +176,9 @@ class ScreenTest {
             assertTrue(web.takeRequest().let { it.path!!.endsWith("/register") && "\"privacy\":true" in it.body.readUtf8() })
             rule.onNodeWithText("Anmelden").performScrollTo().performClick(); await("Jetzt anmelden"); rule.onNodeWithText("Passwort").performTextClearance(); rule.onNodeWithText("E-Mail").performTextClearance()
             rule.onNodeWithText("E-Mail").performTextInput("a@example.com"); rule.onNodeWithText("Passwort").performTextInput("geheim"); shot("25_anmelden")
-            answer("""{"token":"1.x","email":"a@example.com"}"""); answer("""{"bills":[],"credits":1,"offer":{"ad":0,"label":"Eigenwerbung","title":"Stilles Wasser","text":"Der Krimi aus dem OneBerlin Verlag.","button":"Zum Buch","url":"https://oneberlinmedia.de/shop/stilles-wasser/"}}""")
-            rule.onNodeWithText("Jetzt anmelden").performScrollTo().performClick(); await("Noch 1 Auslesung frei"); await("Eigenwerbung"); rule.onNodeWithText("Zum Buch").performScrollTo().assertIsDisplayed(); shot("26_konto_an")
-            assertTrue(Account.offer("""{"label":"Anzeige","title":"a","text":"b","button":"c","url":"https://example.com/"}""") == null && Account.offer(null) == null)
+            answer("""{"token":"1.x","email":"a@example.com"}"""); answer("""{"bills":[],"credits":1,"plus":"27.12.2027","offer":null}""")
+            rule.onNodeWithText("Jetzt anmelden").performScrollTo().performClick(); await("Noch 1 Auslesung frei"); await("HolDir Plus bis 27.12.2027"); shot("26_konto_an")
+            assertTrue(Account.banner("""{"ad":1,"label":"Anzeige","title":"a","url":"https://example.com/","image":"https://oneberlinmedia.de/b.png"}""") == null && Account.banner("""{"ad":0,"label":"Eigenwerbung","title":"a","text":"b","button":"c","url":"https://oneberlinmedia.de/","image":""}""") == null && Account.banner(null) == null)
             // Gebuchtes Firmenbanner: Bild, Kennzeichnung und eine gezählte Einblendung
             val own = Account.own; Account.own = web.url("/").toString()
             try {
@@ -187,8 +187,8 @@ class ScreenTest {
                 web.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
                     override fun dispatch(r: okhttp3.mockwebserver.RecordedRequest) = okhttp3.mockwebserver.MockResponse().apply { when { r.path!!.endsWith(".png") -> setBody(okio.Buffer().write(png)); r.path!!.endsWith("/hit") -> setBody("""{"ok":true}"""); else -> setBody("""{"bills":[],"credits":1}""") } }
                 }
-                Settings(ctx).accountOffer = """{"ad":7,"label":"Anzeige","title":"Bäckerei Muster","text":"","button":"Zur Webseite","url":"${Account.own}?obs_click=7","image":"${Account.own}b.png"}"""; Db.changed()
-                await("Bäckerei Muster"); rule.onNodeWithText("Zur Webseite").performScrollTo(); rule.waitUntil(5000) { rule.onAllNodesWithContentDescription("Bäckerei Muster").fetchSemanticsNodes().isNotEmpty() }; shot("27_konto_anzeige")
+                Settings(ctx).accountOffer = """{"ad":7,"label":"Anzeige","title":"Bäckerei Muster","url":"${Account.own}?obs_click=7","image":"${Account.own}b.png"}"""; Db.changed()
+                rule.waitUntil(5000) { rule.onAllNodesWithContentDescription("Bäckerei Muster").fetchSemanticsNodes().isNotEmpty() }; rule.onNodeWithContentDescription("Bäckerei Muster").performScrollTo(); shot("27_konto_anzeige")
                 val seen = generateSequence { web.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS) }.filter { it.path!!.endsWith("/hit") }.toList()
                 assertTrue(seen.size == 1 && seen[0].body.readUtf8().let { "\"id\":7" in it && "\"kind\":\"view\"" in it } && seen[0].getHeader("X-Zaehlerheld-Token") == null)
             } finally { Account.own = own }
