@@ -40,7 +40,31 @@ class Summary(
     val bars: List<Bar>, val hasMeter: Boolean, val hint: String?
 )
 
+/** Voraussichtlicher Verbrauch der nächsten zwölf Monate. Ohne [total] sagt [basis], was noch fehlt. */
+class Outlook(val kind: Kind, val total: Double?, val cost: Double?, val basis: String)
+
 object Stats {
+    /** Mit einem ganzen Jahr an Werten zählt das letzte Jahr, sonst der Schnitt der letzten zwei Monate. Heizung schwankt dafür zu stark mit der Jahreszeit. */
+    fun outlook(ctx: Context, kind: Kind, today: LocalDate = LocalDate.now()): Outlook? {
+        val db = Db.get(ctx); val meters = db.meters().filter { it.kind == kind }
+        if (meters.isEmpty()) return null
+        var total = 0.0; var year = true
+        for (m in meters) {
+            val d = db.days(m, today.minusDays(365), today.minusDays(1))
+            val near = d.filterKeys { it >= today.minusDays(60) }.values
+            total += when {
+                d.size >= 330 -> d.values.average() * 365
+                kind == Kind.HEIZUNG -> return Outlook(kind, null, null, "Dafür braucht die App Werte aus einem ganzen Jahr")
+                near.size >= 14 -> near.average() * 365.also { year = false }
+                else -> return Outlook(kind, null, null, "Dafür braucht die App Werte aus mindestens 14 Tagen")
+            }
+        }
+        val s = Settings(ctx)
+        val unit = if (kind == Kind.STROM && s.isDynamic(today)) db.prices(today.minusDays(30).startSec(), today.plusDays(1).startSec()).takeIf { it.isNotEmpty() }?.let { l -> s.endPrice(l.map { it.eur }.average(), today) }
+            else s.price(kind, today).perUnit.takeIf { it > 0 }
+        return Outlook(kind, total, unit?.let { it * total + s.base(kind, today) * 12 }, if (year) "wie im letzten Jahr" else "nach den letzten Wochen")
+    }
+
     fun summary(ctx: Context, kind: Kind, period: Period, anchor: LocalDate, now: LocalDateTime = LocalDateTime.now()): Summary {
         val db = Db.get(ctx)
         val meters = db.meters().filter { it.kind == kind }

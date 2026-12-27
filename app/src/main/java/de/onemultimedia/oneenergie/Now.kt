@@ -24,7 +24,7 @@ class PriceHour(val hour: Int, val eur: Double, val level: Level, val current: B
 class Now(
     val level: Level?, val title: String, val reason: String?,
     val used: Double?, val usual: Double?, val until: Int,
-    val watt: Double?, val perHour: Double?, val stands: List<Stand>, val noStand: String?,
+    val watt: Double?, val wattText: String?, val perHour: Double?, val stands: List<Stand>, val noStand: String?,
     val price: Double?, val priceLevel: Level?, val dynamic: Boolean,
     val today: List<PriceHour>, val tip: String?, val error: String?
 )
@@ -94,7 +94,7 @@ object NowCalc {
             else -> "${Math.abs(pct)} % ${if (pct > 0) "mehr" else "weniger"} als üblich bis ${pace.until} Uhr."
         }
         return Now(
-            level, title, reason, pace?.used, pace?.usual, pace?.until ?: 0, watt, if (watt != null && rate != null) watt / 1000 * rate else null,
+            level, title, reason, pace?.used, pace?.usual, pace?.until ?: 0, watt, watt?.let { wattText(ctx, it, meters) } ?: "keine Angabe".takeIf { meters.any { s.liveSilent(it.id) } }, if (watt != null && rate != null) watt / 1000 * rate else null,
             stands, "Tibber liefert keinen Zählerstand.".takeIf { stands.isEmpty() && db.connections().any { c -> c.provider == Provider.TIBBER && meters.any { it.connectionId == c.id } } },
             price, pl, dynamic,
             hours.toSortedMap().map { (t, v) -> PriceHour(t.hour(), shown(v), priceLevel(v, hours.values), sec >= t && sec < t + 3600) },

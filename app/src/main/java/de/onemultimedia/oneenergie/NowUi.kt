@@ -77,7 +77,8 @@ fun NowCard(n: Now, onSettings: () -> Unit) {
         StandLines(n.stands, big = true)
         n.noStand?.let { Text(it, color = c.ink2, fontSize = 14.sp) }
         if (n.used != null && n.usual != null) Line("Heute bis ${n.until} Uhr", "${num(n.used)} kWh", "üblich ${num(n.usual)}")
-        n.watt?.let { Line("Verbrauch jetzt", "${num(it, 0)} W", n.perHour?.let { e -> "${cent(e)} pro Stunde" }) }
+        n.wattText?.let { Line("Verbrauch jetzt", it, n.perHour?.let { e -> "${cent(e)} pro Stunde" }) }
+        if (n.wattText != null && n.watt == null) Text("Dein Zähler meldet seine Leistung nicht und zählt zu grob, um sie auszurechnen.", color = c.ink2, fontSize = 13.sp)
         n.price?.let { Line(if (n.dynamic) "Dein Strompreis jetzt" else "Börsenpreis jetzt", "${cent(it)}/kWh", n.priceLevel?.word) }
         if (n.today.size > 1) PriceChart(n.today)
         n.tip?.let { Text(it, fontSize = 14.sp) }

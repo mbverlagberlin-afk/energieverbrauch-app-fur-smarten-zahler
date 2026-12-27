@@ -75,15 +75,22 @@ class Settings(ctx: Context) {
         else tariff(k)?.takeIf { it.dynamic }?.at(day)?.basePerMonth ?: p.getString("dyn_grund", null)?.toDoubleOrNull() ?: 0.0
 
     fun live(meterId: Long): Pair<Double, Long>? =
-        p.getString("live_$meterId", null)?.split("|")?.let { (w, t) -> w.toDouble() to t.toLong() }
+        p.getString("live_$meterId", null)?.split("|")?.let { it[0].toDouble() to it[1].toLong() }
+    /** Die Leistung ist aus dem Zählerstand gerechnet, nicht vom Zähler gemeldet. */
+    fun liveApprox(meterId: Long) = p.getString("live_$meterId", null)?.endsWith("|ca") == true
+    fun liveSilent(meterId: Long) = p.getBoolean("stumm_$meterId", false)
     /** Letzter vom Anbieter gemeldeter Zählerstand, in der Einheit des Zählers. */
     fun counter(meterId: Long): Pair<Double, Long>? =
         p.getString("stand_$meterId", null)?.split("|")?.let { (v, t) -> v.toDouble() to t.toLong() }
     fun setLive(m: Meter, l: Live) {
-        if (m.kind == Kind.STROM) l.watt?.let { setLive(m.id, it, l.ts) }
+        if (m.kind == Kind.STROM) {
+            p.edit().putBoolean("stumm_${m.id}", l.silent).apply()
+            if (l.silent) p.edit().remove("live_${m.id}").apply()
+            l.watt?.let { setLive(m.id, it, l.ts, l.approx) }
+        }
         l.counter?.let { p.edit().putString("stand_${m.id}", "$it|${l.ts}").apply() }
     }
-    fun setLive(meterId: Long, watt: Double, ts: Long) = p.edit().putString("live_$meterId", "$watt|$ts").apply()
+    fun setLive(meterId: Long, watt: Double, ts: Long, approx: Boolean = false) = p.edit().putString("live_$meterId", "$watt|$ts" + if (approx) "|ca" else "").apply()
 
     fun lastSync(connectionId: Long) = p.getLong("sync_$connectionId", 0)
     fun error(connectionId: Long): String? = p.getString("fehler_$connectionId", null)

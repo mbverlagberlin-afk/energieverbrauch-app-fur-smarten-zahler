@@ -68,6 +68,33 @@ class ProviderTest {
         assertEquals(24.0, s.fetch("abc", today.minusDays(3)).days.getValue(today.minusDays(3)), 1e-6)
     }
 
+    /** Der Zähler meldet dauerhaft 0 W, der Zählerstand steigt aber. */
+    @Test fun inexogyOhneLeistung() {
+        val now = System.currentTimeMillis(); var moving = true
+        serve { r ->
+            val u = r.requestUrl!!
+            if (u.encodedPath.endsWith("last_reading")) json("""{"time":$now,"values":{"power":0,"energy":50000000000}}""")
+            else {
+                assertEquals("three_minutes", u.queryParameter("resolution"))
+                json(JSONArray().apply { for (i in 140 downTo 0) put(JSONObject().put("time", now - i * 180_000L).put("values", JSONObject().put("energy", 50000000000 - if (moving) i * 200_000_000L else 0))) })
+            }
+        }
+        val s = Inexogy("a", "b", server.url("/v1/"))
+        s.live("a")!!.let { assertEquals(400.0, it.watt!!, .5); assertTrue(it.approx) }
+        s.live("a"); assertEquals(1, seen.count { it.path!!.contains("readings") })
+        moving = false
+        s.live("b")!!.let { assertNull(it.watt); assertTrue(it.silent); assertEquals(5.0, it.counter!!, 1e-9) }
+    }
+
+    @Test fun leistungAusZaehlerstand() {
+        // Zähler springt nur in ganzen kWh, alle 90 Minuten
+        val grob = (0..140).map { it * 180L to Math.floor(it * 180 / 5400.0) }
+        assertEquals(1000 / 1.5, meanWatt(grob, 140 * 180L)!!, 1.0)
+        // Alle vier Stunden ein Sprung: zu grob für ein ehrliches „jetzt“
+        assertNull(meanWatt((0..200).map { it * 180L to Math.floor(it * 180 / 14400.0) }, 36000))
+        assertNull(meanWatt(emptyList(), 0))
+    }
+
     @Test fun falschesPasswort() {
         serve { MockResponse().setResponseCode(401) }
         val e = assertThrows(ProviderException::class.java) { Inexogy("a", "b", server.url("/")).meters() }

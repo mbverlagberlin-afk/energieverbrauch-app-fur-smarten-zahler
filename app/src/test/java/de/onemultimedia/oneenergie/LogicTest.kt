@@ -57,6 +57,17 @@ class LogicTest {
         assertEquals(0.5, s.change!!, 1e-9)
     }
 
+    @Test fun prognose() {
+        val t = LocalDate.of(2026, 12, 20); val s = Settings(ctx)
+        val m = db.addMeter(Kind.STROM, "S", "kWh", 1.0); val h = db.addMeter(Kind.HEIZUNG, "H", "kWh", 1.0)
+        fun days(id: Long, n: Long, v: Double) = db.putUsage(id, "D", (1..n).associate { t.minusDays(it).toEpochDay() to v })
+        days(m, 10, 8.0); assertNull(Stats.outlook(ctx, Kind.STROM, t)!!.total)
+        days(m, 30, 8.0); days(h, 90, 50.0); s.setPrice(Kind.STROM, Price(.3, 10.0))
+        Stats.outlook(ctx, Kind.STROM, t)!!.let { assertEquals(2920.0, it.total!!, 1e-6); assertEquals(996.0, it.cost!!, 1e-6) }
+        assertNull(Stats.outlook(ctx, Kind.HEIZUNG, t)!!.total); assertNull(Stats.outlook(ctx, Kind.WASSER, t))
+        days(h, 365, 50.0); Stats.outlook(ctx, Kind.HEIZUNG, t)!!.let { assertEquals(18250.0, it.total!!, 1e-6); assertNull(it.cost) }
+    }
+
     @Test fun nurEineAblesung() {
         val m = db.addMeter(Kind.WASSER, "W", "m³", 1.0); db.addReading(m, noon(LocalDate.now().minusDays(2)), 5.0)
         val s = Stats.summary(ctx, Kind.WASSER, Period.JAHR, LocalDate.now())

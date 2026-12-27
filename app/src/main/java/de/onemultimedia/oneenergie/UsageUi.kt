@@ -65,7 +65,7 @@ import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-private class Usage(val kinds: List<Summary>, val watt: Double?, val empty: Boolean, val errors: List<String>, val now: Now?, val stands: Map<Kind, List<Stand>>)
+private class Usage(val kinds: List<Summary>, val watt: String?, val empty: Boolean, val errors: List<String>, val now: Now?, val stands: Map<Kind, List<Stand>>, val outlook: List<Outlook>)
 
 /** Lädt neu, sobald sich etwas in der Datenbank ändert. */
 @Composable
@@ -85,14 +85,17 @@ fun UsageScreen(
     val data = loaded(period, anchor) { x ->
         val db = Db.get(x); val meters = db.meters(); val s = Settings(x)
         Usage(
-            Kind.entries.map { Stats.summary(x, it, period, anchor) }, liveWatt(x, meters.filter { it.kind == Kind.STROM }), meters.isEmpty(),
+            Kind.entries.map { Stats.summary(x, it, period, anchor) }, meters.filter { it.kind == Kind.STROM }.let { e -> liveWatt(x, e)?.let { wattText(x, it, e) } }, meters.isEmpty(),
             db.connections().mapNotNull { con -> s.error(con.id)?.let { "${con.provider.title}: $it" } }, NowCalc.load(x),
             // Beim Strom steht er schon oben in der Karte.
-            listOf(Kind.HEIZUNG, Kind.WASSER).associateWith { k -> stands(x, meters.filter { it.kind == k }) }
+            listOf(Kind.HEIZUNG, Kind.WASSER).associateWith { k -> stands(x, meters.filter { it.kind == k }) },
+            Kind.entries.mapNotNull { Stats.outlook(x, it) }
         )
     }
     val today = LocalDate.now()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Eine geöffnete Seite beginnt oben, auch wenn die Übersicht gescrollt war.
+    val scroll = androidx.compose.runtime.key(detail) { rememberScrollState() }
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
             if (detail != null) IconButton({ onDetail(null) }) { Icon(painterResource(R.drawable.i_arrow_back), "Zurück") }
             Text(detail?.title ?: "Mein Verbrauch", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -121,8 +124,32 @@ fun UsageScreen(
                 if (costs.size > 1) Text("Zusammen ${euro(costs.sum())}", color = c.ink2)
                 data.kinds.forEach { KindCard(it, period, data.stands[it.kind].orEmpty(), data.watt.takeIf { _ -> it.kind == Kind.STROM && period.range(anchor).second >= today }, onClick = { onDetail(it.kind) }) { onTab(if (it.kind == Kind.STROM) 2 else 1) } }
             } else Detail(data.kinds.first { it.kind == detail }, period, data.stands[detail].orEmpty())
+            data.outlook.filter { detail == null || it.kind == detail }.takeIf { it.isNotEmpty() }?.let { OutlookCard(it) }
         }
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+/** Was die nächsten zwölf Monate voraussichtlich bringen, mit dem passenden Abschlag. */
+@Composable
+private fun OutlookCard(list: List<Outlook>) {
+    val c = LocalPalette.current
+    CardBox {
+        Text("Prognose für 12 Monate", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        list.forEach { o ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(o.kind.icon), null, Modifier.size(22.dp), tint = c.of(o.kind))
+                Column(Modifier.padding(start = 10.dp).weight(1f)) {
+                    Text(o.kind.title, fontWeight = FontWeight.SemiBold)
+                    Text(o.basis, color = c.ink2, fontSize = 13.sp)
+                }
+                if (o.total != null) Column(horizontalAlignment = Alignment.End) {
+                    Text("${num(o.total, 0)} ${o.kind.unit}", fontWeight = FontWeight.Bold)
+                    o.cost?.let { Text("${num(it, 0)} € · ${num(it / 12, 0)} € im Monat", color = c.ink2, fontSize = 13.sp) }
+                }
+            }
+        }
+        if (list.any { it.cost != null }) Text("Vergleiche den Betrag im Monat mit deinem Abschlag. Gerechnet mit deinem heutigen Preis.", color = c.ink2, fontSize = 13.sp)
     }
 }
 
@@ -155,7 +182,7 @@ private fun Figures(s: Summary, period: Period) {
 }
 
 @Composable
-private fun KindCard(s: Summary, period: Period, stands: List<Stand>, watt: Double?, onClick: () -> Unit, onSetup: () -> Unit) {
+private fun KindCard(s: Summary, period: Period, stands: List<Stand>, watt: String?, onClick: () -> Unit, onSetup: () -> Unit) {
     val c = LocalPalette.current
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.card).clickable(onClick = if (s.hasMeter) onClick else onSetup).padding(16.dp),
@@ -164,7 +191,7 @@ private fun KindCard(s: Summary, period: Period, stands: List<Stand>, watt: Doub
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(s.kind.icon), null, Modifier.size(22.dp), tint = c.of(s.kind))
             Text(s.kind.title, Modifier.padding(start = 6.dp).weight(1f), fontWeight = FontWeight.SemiBold)
-            watt?.let { Text("Jetzt ${num(it, 0)} W", color = c.ink2, fontSize = 14.sp) }
+            watt?.let { Text("Jetzt $it", color = c.ink2, fontSize = 14.sp) }
             Icon(painterResource(R.drawable.i_chevron_right), null, tint = c.ink2)
         }
         if (!s.hasMeter) { Text(if (s.kind == Kind.STROM) "Zähler verbinden" else "Zähler einrichten", color = c.ink2); return@Column }

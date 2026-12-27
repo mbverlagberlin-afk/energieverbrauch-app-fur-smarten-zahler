@@ -25,8 +25,23 @@ class ProviderException(message: String) : Exception(message)
 /** Ein beim Anbieter gefundener Zähler. [kind] ist null, wenn der Anbieter die Art nicht verrät. */
 data class RemoteMeter(val id: String, val name: String, val kind: Kind?, val unit: String)
 
-/** Was der Zähler gerade meldet: Leistung in Watt und Zählerstand in der Einheit des Zählers. Was der Anbieter nicht liefert, ist null. */
-class Live(val ts: Long, val watt: Double?, val counter: Double?)
+/** Was der Zähler gerade meldet: Leistung in Watt und Zählerstand in der Einheit des Zählers. Was der Anbieter nicht liefert, ist null.
+ * [approx]: aus dem Zählerstand gerechnet. [silent]: Der Zähler sollte seine Leistung melden, tut es aber nicht. */
+class Live(val ts: Long, val watt: Double?, val counter: Double?, val approx: Boolean = false, val silent: Boolean = false)
+
+/**
+ * Mittlere Leistung in Watt aus Zählerständen in kWh, möglichst über die letzten zehn Minuten.
+ * Springt der Zähler nur in groben Schritten, zählt die Zeit zwischen zwei Sprüngen. Über drei Stunden wäre es kein „jetzt“ mehr.
+ */
+internal fun meanWatt(points: List<Pair<Long, Double>>, now: Long): Double? {
+    val p = points.sortedBy { it.first }
+    val steps = p.indices.filter { it > 0 && p[it].second > p[it - 1].second }.map { p[it] }
+    val last = steps.lastOrNull() ?: return null
+    val start = steps.lastOrNull { it.first <= last.first - 600 } ?: return null
+    // Steht der Zähler seitdem länger still, ist es entsprechend weniger.
+    val secs = maxOf(last.first - start.first, now - last.first)
+    return if (secs > 10_800) null else (last.second - start.second) * 3_600_000 / secs
+}
 
 /** Ergebnis eines Abrufs. Verbrauch in der Einheit des Zählers, noch ohne Faktor. */
 class Fetched(
@@ -124,18 +139,38 @@ class Inexogy(user: String, password: String, private val base: HttpUrl = "https
         // Der jüngste Stand ergänzt die laufende Stunde.
         if (points.isEmpty() || ts > points.lastKey()) v.number(field)?.let { points[ts] = it / scale }
         val hours = spreadHours(points.toList()).filterKeys { it >= start }
-        Fetched(hours, hours.byDay(), live = live(ts, v))
+        Fetched(hours, hours.byDay(), live = live(meterId, ts, v))
     }
 
     override fun live(meterId: String) = parsing(name) {
         val last = JSONObject(get("last_reading", "meterId" to meterId))
-        live(last.getLong("time") / 1000, last.getJSONObject("values"))
+        live(meterId, last.getLong("time") / 1000, last.getJSONObject("values"))
     }
 
+    /** Fragt höchstens einmal in der Minute, die Übersicht erneuert sich viel öfter. */
+    private fun recentWatt(meterId: String): Double? {
+        val now = System.currentTimeMillis()
+        means["$base$meterId"]?.takeIf { now - it.first < 60_000 }?.let { return it.second }
+        val watt = try {
+            val a = JSONArray(get("readings", "meterId" to meterId, "from" to "${now - 7 * 3_600_000}", "to" to "$now", "fields" to "energy", "resolution" to "three_minutes"))
+            meanWatt(a.objects().mapNotNull { r -> r.getJSONObject("values").number("energy")?.let { r.getLong("time") / 1000 to it / 1e10 } }, now / 1000)
+        } catch (e: ProviderException) { null } catch (e: JSONException) { null }
+        means["$base$meterId"] = now to watt
+        return watt
+    }
+
+    private companion object { val means = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Double?>>() }
+
     /** Gaszähler melden zusätzlich umgerechnete Energie, auf dem Zähler steht aber das Volumen. */
-    private fun live(ts: Long, v: JSONObject): Live {
+    private fun live(meterId: String, ts: Long, v: JSONObject): Live {
         val volume = v.number("volume")
-        return if (volume != null) Live(ts, null, volume / 1e3) else Live(ts, v.number("power")?.let { it / 1000 }, v.number("energy")?.let { it / 1e10 })
+        val watt = v.number("power")?.let { it / 1000 }
+        // Manche Zähler melden keine Leistung oder dauerhaft 0, obwohl der Zählerstand steigt.
+        if (volume == null && (watt == null || kotlin.math.abs(watt) < 1)) {
+            val mean = recentWatt(meterId)
+            return Live(ts, mean, v.number("energy")?.let { it / 1e10 }, approx = mean != null, silent = mean == null)
+        }
+        return if (volume != null) Live(ts, null, volume / 1e3) else Live(ts, watt, v.number("energy")?.let { it / 1e10 })
     }
 }
 

@@ -150,7 +150,7 @@ internal fun KindContent(kind: Kind) {
         }
         val (v, u) = day?.let { amount(kind, sums.getValue(it)) } ?: ("–" to kind.unit)
         Row(verticalAlignment = Alignment.Bottom) { T(v, 26.sp, bold = true); T(" $u", 13.sp, ink2, mod = GlanceModifier.padding(bottom = 4.dp)) }
-        T((day?.let { Period.TAG.label(it).substringBeforeLast(" 20") } ?: "Noch keine Daten") + (live?.let { " · ${num(it, 0)} W" } ?: "") + (now?.price?.let { " · ${num(it * 100, 0)} ct" } ?: ""), 12.sp, ink2)
+        T((day?.let { Period.TAG.label(it).substringBeforeLast(" 20") } ?: "Noch keine Daten") + (live?.let { " · " + wattText(ctx, it, meters) } ?: "") + (now?.price?.let { " · ${num(it * 100, 0)} ct" } ?: ""), 12.sp, ink2)
         Spacer(GlanceModifier.height(6.dp))
         val size = LocalSize.current
         val w = (size.width.value - 28).coerceAtLeast(60f); val h = (size.height.value - 122)
@@ -167,6 +167,9 @@ fun liveWatt(ctx: Context, meters: List<Meter>): Double? {
     val s = Settings(ctx); val now = System.currentTimeMillis() / 1000
     return meters.mapNotNull { s.live(it.id) }.filter { now - it.second < 3600 }.takeIf { it.isNotEmpty() }?.sumOf { it.first }
 }
+
+/** „ca. 340 W“, wenn mindestens ein Teil aus dem Zählerstand gerechnet ist. */
+fun wattText(ctx: Context, watt: Double, meters: List<Meter>) = (if (meters.any { Settings(ctx).liveApprox(it.id) }) "ca. " else "") + "${num(watt, 0)} W"
 
 private fun bars(v: List<Double?>, w: Float, h: Float, d: Float, color: Int, empty: Int): Bitmap {
     val b = Bitmap.createBitmap((w * d).toInt(), (h * d).toInt(), Bitmap.Config.ARGB_8888)
