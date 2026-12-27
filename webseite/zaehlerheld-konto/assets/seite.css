@@ -1,6 +1,6 @@
 /* Startseite von Zählerheld. Der Titel des Designs entfällt, die Überschrift steht im Kopfbereich. */
-body:has(.zl){overflow-x:clip}body:has(.zl) .wp-block-post-title{display:none}
-.zhk.zl{max-width:none!important;width:100vw;margin:-8px calc(50% - 50vw) 0!important}
+body:has(.zl){overflow-x:clip}body:has(.zl) .wp-block-post-title,body:has(.zl) main>.wp-block-group:has(>.wp-block-post-title){display:none}body:has(.zl) .wp-site-blocks>header{margin-bottom:0!important}body:has(.zl) main{padding-top:0!important}body:has(.zl) main>.entry-content{margin-top:0!important}
+.zhk.zl{max-width:none!important;width:100vw;margin:0 calc(50% - 50vw)!important}
 .zhk.zl section{margin:0}.zl-in{max-width:1200px;margin:0 auto;padding:0 clamp(20px,4vw,40px)}
 .zhk.zl h1{font-family:inherit;margin:0;padding:0;color:#fff;font-size:clamp(34px,5.2vw,60px);line-height:1.06;font-weight:800;letter-spacing:-.025em;text-wrap:balance}
 .zhk.zl h2{font-size:clamp(28px,3.6vw,42px);line-height:1.12;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
