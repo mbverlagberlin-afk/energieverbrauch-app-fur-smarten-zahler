@@ -68,7 +68,7 @@ $img = function ($file, $alt, $w, $h, $class = '', $lazy = true) use ($url) {
   </div></section>
 
   <section class="zl-sec"><div class="zl-in zl-faq"><h2>Häufige Fragen</h2><div>
-    <details><summary>Was kostet Zählerheld?</summary><p>Nichts. App, Konto und Auslesen sind kostenlos. Dafür zeigen wir angemeldeten Nutzern in Konto und App Werbebanner, eigene und von Firmen, die direkt bei uns gebucht haben. Werbenetzwerke, die dich verfolgen, gibt es nicht. Pro Konto sind 20 Auslesungen in zwölf Monaten möglich.</p></details>
+    <details><summary>Was kostet Zählerheld?</summary><p>Nichts. App, Konto und Auslesen sind kostenlos. Dafür zeigen wir angemeldeten Nutzern in Konto und App Werbebanner: eigene, von Firmen, die direkt bei uns gebucht haben, und Empfehlungslinks, für die wir eine Vergütung oder einen Vorteil erhalten können. Werbenetzwerke, die dich verfolgen, gibt es nicht. Pro Konto sind 20 Auslesungen in zwölf Monaten möglich.</p></details>
     <details><summary>Brauche ich einen smarten Zähler?</summary><p>Nein. Ohne smarten Zähler fotografierst du den Stand oder tippst ihn ein. Verbrauch und Kosten rechnet die App aus.</p></details>
     <details><summary>Gibt es die App auch fürs iPhone?</summary><p>Nein, bisher nur für Android. Deine Nebenkostenabrechnungen kannst du aber auf dieser Seite mit jedem Gerät verwalten.</p></details>
     <details><summary>Welche Abrechnungen kann Zählerheld auslesen?</summary><p>Auf dieser Seite PDF-Dateien, in denen sich der Text markieren lässt. Eingescannte Abrechnungen trägst du hier von Hand ein. In der Android-App geht das Auslesen ab Version 1.6.0 auch mit Fotos.</p></details>

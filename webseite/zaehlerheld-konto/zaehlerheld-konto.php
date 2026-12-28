@@ -2,13 +2,13 @@
 /**
  * Plugin Name: Zählerheld Konto
  * Description: Kundenkonto für die App Zählerheld auf eigener Seite (/zaehlerheld/): Nebenkostenabrechnungen eintragen oder aus dem PDF auslesen, Jahre vergleichen, mit der App abgleichen. Shortcode [zaehlerheld]. Nutzt WooCommerce für Konten und Bezahlung.
- * Version: 1.10.1
+ * Version: 1.10.2
  * Author: OneBerlin Media
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
 
-const ZHK_VERSION = '1.10.1';
+const ZHK_VERSION = '1.10.2';
 require __DIR__ . '/auslesen.php';
 
 /** Posten wie in der App (Bills.kt). Die Schlüssel stehen in gespeicherten Daten und dürfen sich nicht ändern. */
@@ -57,7 +57,7 @@ add_action('init', function () {
     $p = wc_get_product((int) get_option('zhk_product'));
     if (!$p) return;
     if ($p->get_status() === 'publish') { $p->set_status('draft'); $p->save(); }
-    if (!get_option('zhk_texts')) { update_option('zhk_texts', 1); zhk_page_texts(); }
+    if ((int) get_option('zhk_texts') < 2) { update_option('zhk_texts', 2); zhk_page_texts(); }
     update_option('zhk_version', ZHK_VERSION);
 }, 20);
 
