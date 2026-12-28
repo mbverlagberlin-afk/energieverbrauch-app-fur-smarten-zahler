@@ -1,12 +1,9 @@
 package de.onemultimedia.oneenergie
 
-import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -45,16 +42,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
 
 /** Auslesen in „Nebenkosten“. Ohne Anmeldung führt die Karte zum Konto. [problem] ist die Meldung vom letzten Abgleich. */
@@ -92,20 +90,26 @@ fun ReadCard(problem: String?, onAccount: () -> Unit, onFound: (Found) -> Unit) 
 
 private fun creditText(n: Int) = if (n == 1) "Noch 1 Auslesung frei" else "Noch $n Auslesungen frei"
 
-/** Werbebanner aus dem Werbebereich der Webseite: eigene und die von Firmen mit Werbe-Abo. Nur das Bild, kein Werbenetzwerk. */
+/** Werbebanner aus dem Werbebereich der Webseite: eigene und die von Firmen mit Werbe-Abo. Es läuft so, wie es dort angelegt ist, siehe [AdView]. */
 @Composable
 fun AdBanner() {
     val c = LocalPalette.current; val link = LocalUriHandler.current
     // Neu fragen, wenn sich Anmeldung oder HolDir Plus ändern.
     val ctx = LocalContext.current; val state = loaded { x -> Settings(x).run { (account != null) to accountPlus } } ?: return
-    val offer by produceState<Account.Banner?>(null, state) { value = Account.offer(ctx) }
+    val offer by produceState<Account.Banner?>(null, state) {
+        value = Account.offer(ctx)
+        val a = generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()
+        if (a != null) Account.takeWindow()?.let { AdView.window(a, it, link::openUri, Account::count) }
+    }
     val ad = offer ?: return
-    val picture by produceState<Bitmap?>(null, ad.image) { value = Account.picture(ad.image) }
-    val shown = picture ?: return
-    LaunchedEffect(ad.ad) { Account.seen(ad.ad) }
+    var height by remember(ad.page) { mutableStateOf(0) }
+    LaunchedEffect(ad.ad, height > 0) { if (height > 0) Account.seen(ad.ad) }
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
-        Text(ad.label, color = c.ink2, fontSize = 12.sp)
-        Image(shown.asImageBitmap(), ad.title, Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(12.dp)).clickable { link.openUri(ad.url) }, contentScale = ContentScale.Fit)
+        if (height > 0) Text(ad.label, color = c.ink2, fontSize = 12.sp)
+        key(ad.page) {
+            AndroidView({ x -> AdView.web(x, ad.page, { link.openUri(ad.url) }, { height = it }) ?: android.view.View(x) },
+                Modifier.fillMaxWidth().height(maxOf(1, height).dp).semantics { contentDescription = ad.title }, onRelease = { (it as? android.webkit.WebView)?.destroy() })
+        }
     }
 }
 

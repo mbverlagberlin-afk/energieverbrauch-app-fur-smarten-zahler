@@ -181,19 +181,18 @@ class ScreenTest {
             rule.onNodeWithText("E-Mail").performTextInput("a@example.com"); rule.onNodeWithText("Passwort").performTextInput("geheim"); shot("25_anmelden")
             answer("""{"token":"1.x","email":"a@example.com"}"""); answer("""{"bills":[],"credits":1,"plus":"27.12.2027","offer":null}""")
             rule.onNodeWithText("Jetzt anmelden").performScrollTo().performClick(); await("Noch 1 Auslesung frei"); await("HolDir Plus bis 27.12.2027"); shot("26_konto_an")
-            assertTrue(Account.banner("""{"ad":1,"label":"Anzeige","title":"a","url":"https://example.com/","image":"${Account.own}b.png"}""") == null && Account.banner("""{"ad":0,"label":"Eigenwerbung","title":"a","text":"b","button":"c","url":"https://oneberlinmedia.de/","image":""}""") == null && Account.banner(null) == null)
-            // Gebuchtes Firmenbanner: Bild, Kennzeichnung und eine gezählte Einblendung
+            assertTrue(Account.banner("""{"ad":1,"label":"Anzeige","title":"a","url":"https://example.com/","seite":"${Account.own}b"}""") == null && Account.banner("""{"ad":0,"label":"Eigenwerbung","title":"a","text":"b","button":"c","url":"https://oneberlinmedia.de/","seite":""}""") == null && Account.banner(null) == null)
+            // Gebuchtes Firmenbanner: Bannerseite, Kennzeichnung und eine gezählte Einblendung
             val own = Account.own; Account.own = web.url("/").toString()
             try {
                 while (web.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS) != null) { }
-                val png = java.io.ByteArrayOutputStream().also { android.graphics.Bitmap.createBitmap(300, 100, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(20, 90, 160)) }.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
                 web.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
-                    override fun dispatch(r: okhttp3.mockwebserver.RecordedRequest) = okhttp3.mockwebserver.MockResponse().apply { when { r.path!!.endsWith(".png") -> setBody(okio.Buffer().write(png)); r.path!!.endsWith("/hit") -> setBody("""{"ok":true}"""); r.path!!.endsWith("/banner") -> setBody("""{"banner":{"ad":7,"label":"Anzeige","title":"Bäckerei Muster","url":"${Account.own}?obs_click=7","image":"${Account.own}b.png"}}"""); else -> setBody("""{"bills":[],"credits":1}""") } }
+                    override fun dispatch(r: okhttp3.mockwebserver.RecordedRequest) = okhttp3.mockwebserver.MockResponse().apply { when { r.path!!.endsWith("/hit") -> setBody("""{"ok":true}"""); r.path!!.endsWith("/banner") -> setBody("""{"banner":{"ad":7,"label":"Anzeige","title":"Bäckerei Muster","url":"${Account.own}?obs_click=7","seite":"${Account.own}b"}}"""); else -> setBody("""{"bills":[],"credits":1}""") } }
                 }
                 // Mit HolDir Plus keine Werbung und keine Anfrage, ohne Plus auch ohne Konto
                 Account.forgetOffer(); assertTrue(runBlocking { Account.offer(ctx) } == null && web.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS) == null)
                 Settings(ctx).accountPlus = ""; Db.changed()
-                rule.waitUntil(5000) { rule.onAllNodesWithContentDescription("Bäckerei Muster").fetchSemanticsNodes().isNotEmpty() }; rule.onNodeWithContentDescription("Bäckerei Muster").performScrollTo(); shot("27_konto_anzeige")
+                rule.waitUntil(5000) { rule.onAllNodesWithContentDescription("Bäckerei Muster").fetchSemanticsNodes().isNotEmpty() }; rule.onNodeWithContentDescription("Bäckerei Muster").performScrollTo(); page("hoehe:172"); await("Anzeige"); shot("27_konto_anzeige")
                 val seen = generateSequence { web.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS) }.filter { it.path!!.endsWith("/hit") }.toList()
                 assertTrue(seen.size == 1 && seen[0].body.readUtf8().let { "\"id\":7" in it && "\"kind\":\"view\"" in it } && seen[0].getHeader("X-Zaehlerheld-Token") == null)
             } finally { Account.own = own }
@@ -201,19 +200,34 @@ class ScreenTest {
         } finally { web.shutdown(); Account.api = api; Account.seal = Vault::seal; Account.open = Vault::open }
     }
 
+    /** Meldung der Bannerseite, wie sie im Browserfenster ankommt. */
+    private fun title(v: android.view.View, t: String): Boolean {
+        if (v is android.webkit.WebView) { org.robolectric.Shadows.shadowOf(v).webChromeClient!!.onReceivedTitle(v, t); return true }
+        return v is android.view.ViewGroup && (0 until v.childCount).any { title(v.getChildAt(it), t) }
+    }
+    private fun page(t: String) = rule.runOnUiThread { assertTrue(title(rule.activity.window.decorView, t)) }
+
     /** Werbung erscheint auch ohne Konto auf der Übersicht. */
     @Test fun anzeigeOhneKonto() {
         seed(); val web = okhttp3.mockwebserver.MockWebServer(); web.start(); Account.own = web.url("/").toString()
-        val png = java.io.ByteArrayOutputStream().also { Bitmap.createBitmap(960, 314, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(11, 31, 68)) }.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         web.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
             override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) = okhttp3.mockwebserver.MockResponse().apply {
-                if (request.path!!.endsWith(".png")) setBody(okio.Buffer().write(png)) else setBody("""{"banner":{"ad":9,"label":"Eigenwerbung","title":"Banner","url":"${Account.own}?zhk_klick=9","image":"${Account.own}b.png"}}""")
+                setBody("""{"banner":{"ad":9,"label":"Eigenwerbung","title":"Banner","url":"${Account.own}?zhk_klick=9","seite":"${Account.own}b"},"fenster":{"ad":8,"title":"Popup","url":"${Account.own}?zhk_klick=8","seite":"${Account.own}p","art":"popup","nach":1,"pause":1440}}""")
             }
         }
         try {
             rule.setContent { AppTheme(false) { Root() } }
             rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Banner").fetchSemanticsNodes().isNotEmpty() }
-            shot("28_start_anzeige")
+            // Beschriftung und Höhe erst, wenn die Bannerseite da ist
+            assertTrue(rule.onAllNodesWithText("Eigenwerbung").fetchSemanticsNodes().isEmpty())
+            page("hoehe:172"); await("Eigenwerbung"); shot("28_start_anzeige")
+            // Popup: kommt nach einer Sekunde, schließt sich selbst und erscheint an dem Tag nicht noch einmal
+            val o = org.json.JSONObject("""{"ad":8,"title":"Popup","url":"${Account.own}?k=8","seite":"${Account.own}p","art":"popup","nach":1,"pause":1440}"""); val seen = ArrayList<Int>()
+            fun open() = rule.runOnUiThread { org.robolectric.shadows.ShadowDialog.reset(); AdView.window(rule.activity, o, {}, seen::add); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3)); org.robolectric.shadows.ShadowDialog.getLatestDialog() }
+            ctx.getSharedPreferences("werbefenster", 0).edit().clear().commit()
+            var d = open()!!; assertTrue(d.isShowing && seen.isEmpty())
+            rule.runOnUiThread { title(d.window!!.decorView, "hoehe:640"); title(d.window!!.decorView, "zu:1") }
+            assertTrue(!d.isShowing && seen == listOf(8)); assertTrue(open() == null)
         } finally { web.shutdown() }
     }
 

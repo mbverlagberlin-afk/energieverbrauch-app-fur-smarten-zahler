@@ -7,7 +7,9 @@ import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import com.google.mlkit.vision.common.InputImage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -83,11 +85,11 @@ object Account {
         }
     }
 
-    class Banner(val ad: Int, val label: String, val title: String, val url: String, val image: String)
+    class Banner(val ad: Int, val label: String, val title: String, val url: String, val page: String)
 
-    /** Links und Bilder kommen nur von der eigenen Webseite. Auch die Banner der Firmen laufen über sie. */
+    /** Links und Banner kommen nur von der eigenen Webseite. Auch die Banner der Firmen laufen über sie. */
     internal fun banner(json: String?): Banner? = try {
-        json?.let { JSONObject(it) }?.run { Banner(getInt("ad"), getString("label"), getString("title"), getString("url"), getString("image")) }?.takeIf { it.url.startsWith(own) && it.image.startsWith(own) }
+        json?.let { JSONObject(it) }?.run { Banner(getInt("ad"), getString("label"), getString("title"), getString("url"), getString("seite")) }?.takeIf { it.url.startsWith(own) && it.page.startsWith(own) }
     } catch (e: JSONException) { null }
 
     internal var own = "https://oneberlinmedia.de/"
@@ -95,18 +97,21 @@ object Account {
     private val adLock = Mutex()
     private var adUntil = 0L
     private var ad: Banner? = null
+    private var window: JSONObject? = null
+    /** Popup, Einschub oder Leiste, je Abruf einmal. */
+    internal fun takeWindow(): JSONObject? = window.also { window = null }
     /** Für Tests: nächstes Mal neu fragen. */
-    internal fun forgetOffer() { adUntil = 0 }
+    internal fun forgetOffer() { adUntil = 0; window = null }
 
-    /** Laufendes Banner, auch ohne Anmeldung. Es wird 30 Minuten gemerkt, nach einem Fehler 5. Zum Server gehen keine Daten. Mit HolDir Plus kommt keins. */
+    /** Laufendes Banner, auch ohne Anmeldung. Es wird 10 Minuten gemerkt, nach einem Fehler 5. Zum Server gehen keine Daten. Mit HolDir Plus kommt keins. */
     suspend fun offer(ctx: Context): Banner? = withContext(Dispatchers.IO) {
         if (Settings(ctx).run { account != null && accountPlus.isNotEmpty() }) return@withContext null
         adLock.withLock {
             if (System.currentTimeMillis() < adUntil) return@withLock ad
             var minutes = 5
             ad = try {
-                http.newCall(Request.Builder().url(own + "wp-json/holdir-plus/v1/banner").post("""{"form":"handy"}""".toRequestBody("application/json".toMediaType())).build()).execute().use { a ->
-                    if (!a.isSuccessful) null else { val j = JSONObject(a.body?.string().orEmpty()); minutes = 30; banner(j.optJSONObject("banner")?.toString()) }
+                http.newCall(Request.Builder().url(own + "wp-json/holdir-plus/v1/banner").post("""{"form":"handy","live":true}""".toRequestBody("application/json".toMediaType())).build()).execute().use { a ->
+                    if (!a.isSuccessful) null else { val j = JSONObject(a.body?.string().orEmpty()); minutes = 10; window = j.optJSONObject("fenster"); banner(j.optJSONObject("banner")?.toString()) }
                 }
             } catch (e: IOException) { null } catch (e: JSONException) { null }
             adUntil = System.currentTimeMillis() + minutes * 60_000L
@@ -114,22 +119,13 @@ object Account {
         }
     }
 
-    /** Bannerbild laden. Ohne Bild erscheint keine Werbung. */
-    suspend fun picture(url: String): Bitmap? = withContext(Dispatchers.IO) {
-        try {
-            http.newCall(Request.Builder().url(url).build()).execute().use { a ->
-                val b = a.body?.takeIf { a.isSuccessful && it.contentLength() <= 3_000_000 }?.bytes() ?: return@use null
-                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(b, 0, b.size, o)
-                o.inSampleSize = maxOf(1, maxOf(o.outWidth, o.outHeight) / 1200); o.inJustDecodeBounds = false
-                BitmapFactory.decodeByteArray(b, 0, b.size, o)
-            }
-        } catch (e: IOException) { null }
-    }
-
     /** Einblendung eines gebuchten Banners für die Statistik der Firma. Es geht nur die Nummer des Banners mit. */
     suspend fun seen(ad: Int) = withContext(Dispatchers.IO) {
         try { http.newCall(Request.Builder().url(own + "wp-json/onestream/v1/hit").post(JSONObject().put("kind", "view").put("id", ad).toString().toRequestBody("application/json".toMediaType())).build()).execute().close() } catch (e: IOException) { }
     }
+
+    /** Wie [seen], für Fenster außerhalb der Oberfläche. */
+    fun count(ad: Int) { CoroutineScope(Dispatchers.IO).launch { seen(ad) } }
 
     /** Gibt true zurück, wenn das ganze Konto weg ist, sonst nur die Daten von Zählerheld. */
     suspend fun delete(ctx: Context, password: String): Boolean = withContext(Dispatchers.IO) {
