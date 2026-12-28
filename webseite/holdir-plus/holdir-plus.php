@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: HolDir Plus
- * Description: Zwei Pakete, eines für Privat und eines für Unternehmen (Werbung, Affiliate, Makler). Privat: ohne Werbung, dazu Top-Anzeigen und Immobilien-Premium. Gibt außerdem jedem Kunden seine kostenlosen Leistungen im Jahr und macht Rundumheld kostenlos. Verändert nur Preise im Warenkorb, freigeschaltet wird wie bisher durch OneBerlin Markt, OneBerlin Immobilien und den Lizenzserver. Shortcode [holdir_plus].
- * Version: 1.5.0
+ * Description: Zwei Pakete, eines für Privat und eines für Unternehmen (Werbung, Affiliate, Makler). Privat: ohne Werbung, dazu Top-Anzeigen und Immobilien-Premium. Gibt außerdem jedem Kunden seine kostenlosen Leistungen im Jahr. Dazu „Zahl, was du willst“ für Rundumheld, Shortcode [rundumheld_beitrag]. Verändert nur Preise im Warenkorb, freigeschaltet wird wie bisher durch OneBerlin Markt, OneBerlin Immobilien und den Lizenzserver. Shortcode [holdir_plus].
+ * Version: 1.6.0
  * Author: OneBerlin Media
  * Requires PHP: 7.4
  */
@@ -115,33 +115,12 @@ function hdp_note($order) {
 add_action('woocommerce_checkout_order_processed', 'hdp_note', 5);
 add_action('woocommerce_store_api_checkout_order_processed', 'hdp_note', 5);
 
-// ---------- Rundumheld ist für alle kostenlos ----------
+// ---------- Rundumheld ist für alle kostenlos. Schlüssel gibt es weiter, für OnePC-App und HolDir Plus ----------
 function hdp_pc($product) { return $product && $product->get_meta('_opls_enabled') === 'yes' && ($product->get_meta('_opls_product') ?: 'onepc-guard') === 'onepc-guard'; }
 foreach (array('woocommerce_product_get_price', 'woocommerce_product_get_regular_price') as $h) add_filter($h, function ($price, $product) { return hdp_pc($product) && !is_admin() ? '0' : $price; }, 20, 2);
 add_filter('woocommerce_product_get_sale_price', function ($price, $product) { return hdp_pc($product) && !is_admin() ? '' : $price; }, 20, 2);
 add_filter('woocommerce_get_price_html', function ($html, $product) { return hdp_pc($product) && !is_admin() ? 'Kostenlos' : $html; }, 20, 2);
 add_filter('woocommerce_is_sold_individually', function ($one, $product) { return hdp_pc($product) ? true : $one; }, 20, 2);
-
-/** Die Preisangaben auf den Programmseiten beim Anzeigen anpassen. Der gespeicherte Text bleibt, ohne dieses Plugin steht alles wie vorher da. */
-add_filter('the_content', function ($c) {
-    if (is_admin() || !preg_match('/Rundumheld|OnePC Guard/', $c) || !preg_match('/Jahreslizenz/', $c)) return $c;
-    $price = '(?:9,99|19,99)(?:\s|&nbsp;|\x{00A0})*€';
-    $new = preg_replace(array(
-        '~Sie testen alle Funktionen 14 Tage kostenlos\. Danach bleiben [^<.]*? gratis, alles Weitere kostet ' . $price . ' im Jahr\.~u',
-        '~Sicherheitscheck und Schnellprüfung sind kostenlos, mit der Jahreslizenz kommen vollständige Virenprüfung, Aufräumen und Sicherung dazu\.~u',
-        '~Jahreslizenz kaufen – ' . $price . '~u', '~Kostenlos starten, mit Lizenz alles freischalten~u', '~14 Tage kostenlos testen~u', '~Alle Funktionen 14 Tage lang nutzen~u', '~(>\s*)Lizenz kaufen(\s*<)~u',
-        '~Sie testen (Rundumheld|OnePC Guard) 14 Tage lang kostenlos mit allen Funktionen\. Danach .*?(?=</p>)~us',
-        '~Sie kaufen die Jahreslizenz \(' . $price . ' für 1 PC\) im OneBerlin-Shop und erhalten~u', '~Nach einem Jahr verlängern Sie die Lizenz; ohne Verlängerung~u',
-        '~Danach bleiben Sicherheitscheck, Schnellprüfung, Wiederherstellung und alle Anzeigen kostenlos~u', '~(>\s*)' . $price . '(\s*<)~u',
-    ), array(
-        'Alle Funktionen sind kostenlos.', 'Alle Funktionen sind kostenlos.',
-        'Kostenlose Lizenz holen', 'Alle Funktionen kostenlos', 'Sofort nutzen', 'Alle Funktionen gleich nach dem Start nutzen', '$1Kostenlose Lizenz holen$2',
-        'In den ersten 14 Tagen laufen alle Funktionen ohne Lizenz. Danach tragen Sie eine kostenlose Lizenz ein.',
-        'Sie bestellen die Lizenz für 1 PC für 0 € im OneBerlin-Shop und erhalten', 'Nach einem Jahr holen Sie sich die Lizenz wieder kostenlos; ohne Lizenz',
-        'Nach 14 Tagen eine kostenlose Lizenz eintragen', '${1}0 €$2',
-    ), $c);
-    return is_string($new) ? $new : $c;
-}, 9990);
 
 // ---------- Ohne Werbung ----------
 add_filter('zhk_plus', function ($until, $id) { return hdp_active($id) ? wp_date('d.m.Y', hdp_until($id)) : $until; }, 10, 2);
@@ -159,3 +138,4 @@ require __DIR__ . '/firma.php';
 require __DIR__ . '/seite.php';
 require __DIR__ . '/abos.php';
 require __DIR__ . '/banner.php';
+require __DIR__ . '/beitrag.php';
