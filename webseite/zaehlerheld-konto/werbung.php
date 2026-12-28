@@ -17,14 +17,29 @@ function zhk_oneads() {
         if (trim($code) === '' || preg_match('/<(iframe|object|embed|form)\b|<script\b[^>]*\ssrc\s*=/i', $code)) continue;
         if ($ad['type'] === 'video' && !zhk_own_files($code)) continue;
         $link = preg_match('/<a\b[^>]*?\shref\s*=\s*(["\'])(.*?)\1/is', $code, $m) ? html_entity_decode($m[2], ENT_QUOTES, 'UTF-8') : '';
-        if (strpos($link, '/') === 0 && strpos($link, '//') !== 0) $link = home_url($link);
-        $out[$id] = array('id' => (int) $id, 'title' => (string) $ad['title'], 'link' => preg_match('~^https?://~i', $link) ? $link : home_url('/'), 'weight' => max(0, (int) $ad['weight']),
+        $link = zhk_full_link($link);
+        preg_match_all('/<a\b[^>]*?\shref\s*=\s*(["\'])(.*?)\1/is', $code, $m);
+        $links = array_values(array_unique(array_map(function ($u) { return html_entity_decode($u, ENT_QUOTES, 'UTF-8'); }, $m[2])));
+        $out[$id] = array('id' => (int) $id, 'title' => (string) $ad['title'], 'link' => $link, 'links' => $links, 'weight' => max(0, (int) $ad['weight']),
             'code' => $code, 'image' => $ad['type'] === 'image' ? array('breit' => (string) wp_get_attachment_image_url((int) $f['image'], 'full'), 'handy' => (string) wp_get_attachment_image_url((int) ($f['image_mobile'] ?: $f['image']), 'full')) : null,
             'label' => $ad['label'] === 'none' ? '' : wp_strip_all_tags(oneads_label($ad)), 'over' => $over, 'ad' => $ad,
             'alt' => !$over && $ad['type'] !== 'video' && !preg_match('/<script\b|\son\w+\s*=/i', $code));
     }
     return $out;
 }
+
+function zhk_full_link($u) {
+    if (strpos($u, '/') === 0 && strpos($u, '//') !== 0) $u = home_url($u);
+    return preg_match('~^https?://~i', $u) ? $u : home_url('/');
+}
+/** „Eigenwerbung“ nur, wenn wirklich jeder Link des Banners auf die eigene Webseite führt. */
+function zhk_label($a) {
+    foreach ($a['links'] ?: array($a['link']) as $u) if (wp_parse_url(zhk_full_link($u), PHP_URL_HOST) !== wp_parse_url(home_url(), PHP_URL_HOST)) return 'Anzeige';
+    return 'Eigenwerbung';
+}
+/** Kennung einer Auslieferung, damit Banner mit mehreren Zielen (wechselnde Werbung) das angetippte Ziel melden können. */
+function zhk_token($r = '') { $r = $r ?: strtolower(wp_generate_password(8, false)); return $r . substr(wp_hash('zhk_ziel' . $r), 0, 10); }
+function zhk_token_ok($t) { return is_string($t) && preg_match('/^[a-z0-9]{18}$/', $t) && hash_equals(zhk_token(substr($t, 0, 8)), $t); }
 
 /** Lädt der Code nur Bilder, Schriften und Videos von der eigenen Webseite? Sonst bekämen Fremde die IP-Adresse der App-Nutzer. */
 function zhk_own_files($code) {
@@ -63,11 +78,12 @@ function zhk_live($form, $not = array()) {
     $out = array('banner' => null, 'fenster' => null);
     if (!apply_filters('zhk_show_ads', true)) return $out;
     $device = $form === 'breit' || ($form === 'html' && !wp_is_mobile()) ? 'desktop' : 'mobile';
-    $own = wp_parse_url(home_url(), PHP_URL_HOST); $fixed = $over = array();
+    $fixed = $over = array();
     foreach (zhk_oneads() as $id => $a) {
         if (in_array($id, $not, true) || !in_array($device, (array) $a['ad']['devices'], true)) continue;
         if (!$a['over'] && !zhk_own_files($a['code']) && empty(zhk_picture($a)[$form === 'breit' ? 'breit' : 'handy'])) continue; // Foto entsteht noch
-        $b = array('ad' => $id, 'label' => wp_parse_url($a['link'], PHP_URL_HOST) === $own ? 'Eigenwerbung' : 'Anzeige', 'title' => $a['title'], 'url' => add_query_arg('zhk_klick', $id, home_url('/')), 'seite' => zhk_live_url($id, $form, zhk_picture_hash($a)));
+        $b = array('ad' => $id, 'label' => zhk_label($a), 'title' => $a['title'], 'url' => add_query_arg('zhk_klick', $id, home_url('/')), 'seite' => zhk_live_url($id, $form, zhk_picture_hash($a)));
+        if (count($a['links']) > 1) { $t = zhk_token(); $b['url'] = add_query_arg('t', $t, $b['url']); $b['seite'] = add_query_arg('t', $t, $b['seite']); }
         if (!$a['over']) { $fixed[] = array($a['weight'], $b); continue; }
         if ($form === 'html') continue; // Auf der Webseite zeigt OneAds diese selbst.
         $ad = $a['ad']; $wait = (int) ($ad['f'][$ad['trigger']]['seconds'] ?? 0); $day = 1440;
@@ -87,10 +103,10 @@ function zhk_live_url($id, $form, $v) { return add_query_arg(array('zhk_live' =>
 function zhk_offer($form = 'handy') {
     // HolDir Plus schaltet die Werbung ab.
     if (!apply_filters('zhk_show_ads', true)) return null;
-    $all = array(); $own = wp_parse_url(home_url(), PHP_URL_HOST);
+    $all = array();
     foreach (zhk_oneads() as $id => $a) {
         if (!$a['alt']) continue;
-        $b = array('ad' => $id, 'label' => wp_parse_url($a['link'], PHP_URL_HOST) === $own ? 'Eigenwerbung' : 'Anzeige', 'title' => $a['title'], 'url' => add_query_arg('zhk_klick', $id, home_url('/')));
+        $b = array('ad' => $id, 'label' => zhk_label($a), 'title' => $a['title'], 'url' => add_query_arg('zhk_klick', $id, home_url('/')));
         $img = $a['image'] ?: zhk_picture($a);
         if ($form === 'html' && !$a['image']) $b = array('html' => $a['code'], 'label' => $a['label']) + $b;
         elseif (!empty($img[$form === 'html' ? 'handy' : $form])) $b['image'] = $img[$form === 'html' ? 'handy' : $form];
@@ -191,9 +207,11 @@ add_action('template_redirect', function () {
         if (!$src) { status_header(404); nocache_headers(); exit; }
         $body = '<img class="onx-img" src="' . esc_url($src) . '" alt="' . esc_attr($a['title']) . '">';
     }
-    $link = $c ? $c['url'] : add_query_arg('zhk_klick', $id, home_url('/')); $host = 'https://' . wp_parse_url(home_url(), PHP_URL_HOST) . ' https://*.wp.com';
+    $link = $c ? $c['url'] : add_query_arg('zhk_klick', $id, home_url('/')); $goal = $a && count($a['links']) > 1 && zhk_token_ok($_GET['t'] ?? '') ? $_GET['t'] : '';
+    if ($goal) $link = add_query_arg('t', $goal, $link);
+    $host = 'https://' . wp_parse_url(home_url(), PHP_URL_HOST) . ' https://*.wp.com';
     status_header(200); header('Content-Type: text/html; charset=utf-8'); header('X-Robots-Tag: noindex'); header('Cache-Control: public, max-age=300'); header_remove('X-Frame-Options');
-    header("Content-Security-Policy: default-src 'none'; img-src 'self' $host data:; media-src 'self' $host; font-src 'self' $host data:; style-src 'self' $host 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'");
+    header("Content-Security-Policy: default-src 'none'; img-src 'self' $host data:; media-src 'self' $host; font-src 'self' $host data:; style-src 'self' $host 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'");
     echo '<!doctype html><html lang="de" class="' . ($over ? 'fenster ' . esc_attr($a['ad']['position']) : 'platz') . '"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Banner</title>';
     if (function_exists('oneads_settings') && defined('ONEADS_FILE')) echo '<link rel="stylesheet" href="' . esc_url(plugins_url('assets/front.css', ONEADS_FILE)) . '">';
     wp_print_font_faces();
@@ -201,11 +219,16 @@ add_action('template_redirect', function () {
 html,body{margin:0!important;padding:0!important;background:transparent!important;overflow:hidden;-webkit-tap-highlight-color:transparent}
 .platz body>*,.platz .onx-body>*{margin-top:0!important;margin-bottom:0!important}.platz .onx-body{display:flow-root}.platz img.onx-img,.platz video{width:100%;height:auto;display:block}
 .fenster:not(.popup) .onx-overlay{position:relative!important;inset:auto!important}.slide_in .onx-overlay{width:auto;max-width:none;margin:16px}.fenster .onx-label{text-align:left}</style><body><?php echo $body; ?>
-<script>(function(){var U=<?php echo wp_json_encode($link); ?>,N=<?php echo (int) $id; ?>,D=<?php echo (int) ($over ? $a['ad']['close_delay'] : 0); ?>,F=window.parent!==window,H=document.documentElement,o=document.querySelector(".onx-overlay"),last=0;
+<script>(function(){var U=<?php echo wp_json_encode($link); ?>,N=<?php echo (int) $id; ?>,D=<?php echo (int) ($over ? $a['ad']['close_delay'] : 0); ?>,F=window.parent!==window,H=document.documentElement,o=document.querySelector(".onx-overlay"),last=0,
+Z=<?php echo wp_json_encode($goal ? add_query_arg(array('zhk_ziel' => $id, 't' => $goal), home_url('/')) : ''); ?>,L=<?php echo wp_json_encode($goal ? $a['links'] : array()); ?>,known=-1;
+// Bei mehreren Zielen vorab melden, welches gerade zu sehen ist. App und Webseite kennen nur eine Klickadresse.
+function goal(a){var k=a&&Z?L.indexOf(a.getAttribute("href")):-1;if(k<0||k===known)return null;return fetch(Z+"&k="+k,{method:"POST",keepalive:true}).then(function(){known=k}).catch(function(){})}
+function open(a){function g(){if(F)say("klick",1);else location.href=U}var p=goal(a);if(!p)return g();var d=0;function once(){if(!d++)g()}p.then(once);setTimeout(once,1500)}
+if(Z){addEventListener("load",function(){goal([].find.call(document.querySelectorAll("a[href]"),function(x){return x.getClientRects().length}))});document.addEventListener("pointerdown",function(e){goal(e.target.closest("a"))})}
 function say(k,v){if(F){var m={zhk:N};m[k]=v;parent.postMessage(m,"*")}else document.title=k+":"+v}
 function size(){var e=o||document.body,h=Math.ceil(e.getBoundingClientRect().height)+(o&&H.classList.contains("slide_in")?32:0);if(h&&h!==last){last=h;say("hoehe",h)}}
 document.addEventListener("click",function(e){var x=o&&e.target.closest(".onx-close"),w=o&&e.target===o;if(x||(w&&H.classList.contains("popup")&&!(o.querySelector(".onx-close")||{}).hidden)){e.preventDefault();o.classList.remove("onx-open");setTimeout(function(){say("zu",1)},250);return}
-if(w)return;var l=e.target.closest("a");if(l||!document.querySelector("a[href]")){e.preventDefault();if(F)say("klick",1);else location.href=U}});
+if(w)return;var l=e.target.closest("a");if(l||!document.querySelector("a[href]")){e.preventDefault();open(l)}});
 if(o){o.hidden=false;var c=o.querySelector(".onx-close");if(c&&D){c.hidden=true;setTimeout(function(){c.hidden=false},D*1000)}requestAnimationFrame(function(){requestAnimationFrame(function(){o.classList.add("onx-open")})})}
 new ResizeObserver(size).observe(o||document.body);addEventListener("load",size);size()})()</script></body></html><?php exit;
 }, 0);
@@ -224,11 +247,19 @@ add_filter('rest_request_before_callbacks', function ($res, $handler, $r) {
     return rest_ensure_response(array('ok' => true));
 }, 10, 3);
 add_action('template_redirect', function () {
+    if (!isset($_GET['zhk_ziel'])) return;
+    nocache_headers(); $a = zhk_oneads()[absint($_GET['zhk_ziel'])] ?? null; $t = $_GET['t'] ?? ''; $k = absint($_GET['k'] ?? 0);
+    if (!$a || !isset($a['links'][$k]) || !zhk_token_ok($t)) { status_header(400); exit; }
+    set_transient('zhk_ziel_' . $t, $k, 2 * HOUR_IN_SECONDS); status_header(204); exit;
+}, 0);
+add_action('template_redirect', function () {
     if (!isset($_GET['zhk_klick'])) return;
     $id = absint($_GET['zhk_klick']); $a = zhk_oneads()[$id] ?? null; nocache_headers();
     if (!$a) { wp_safe_redirect(home_url('/')); exit; }
     if (oneads_settings()['tracking'] && zhk_once('c', $id)) oneads_count($id, 0, 1);
-    wp_redirect(esc_url_raw($a['link']), 302); exit; // Ziel steht in der Anzeige, nicht in der Adresse.
+    $link = $a['link']; $t = $_GET['t'] ?? ''; $k = zhk_token_ok($t) ? get_transient('zhk_ziel_' . $t) : false;
+    if ($k !== false && isset($a['links'][(int) $k])) $link = zhk_full_link($a['links'][(int) $k]);
+    wp_redirect(esc_url_raw($link), 302); exit; // Ziel steht in der Anzeige, nicht in der Adresse.
 }, 0);
 
 // ---------- Webseite und Apps, die Seiten der Webseite zeigen ----------
