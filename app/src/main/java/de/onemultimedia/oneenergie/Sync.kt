@@ -49,7 +49,7 @@ object Sync {
 
     fun now(ctx: Context) { val app = ctx.applicationContext; scope.launch { run(app) } }
 
-    suspend fun run(ctx: Context) = lock.withLock {
+    suspend fun run(ctx: Context, prices: (Context) -> Unit = { Boerse.update(it) }) = lock.withLock {
         running.value = true
         try {
             withContext(Dispatchers.IO) {
@@ -57,7 +57,7 @@ object Sync {
                 val meters = db.meters()
                 // Erst die Zähler: Eine träge Preisquelle soll die eigenen Werte nicht aufhalten.
                 for (c in db.connections()) syncConnection(ctx, c, meters.filter { it.connectionId == c.id }) { sourceFor(c.provider, JSONObject(Vault.open(c.secret))) }
-                Boerse.update(ctx)
+                prices(ctx)
             }
             Db.changed()
             updateWidgets(ctx)

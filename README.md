@@ -19,7 +19,7 @@ Paketname `de.onemultimedia.oneenergie` stammt vom früheren Namen OneEnergie un
 Die Ampel vergleicht den Verbrauch bis zur letzten vollen Stunde mit dem eigenen Mittel der letzten 28 Tage für dieselben Stunden:
 grün bis 10 % (oder 0,2 kWh) mehr, gelb bis 30 % (oder 0,5 kWh), darüber rot. Unter drei Vergleichstagen zeigt sie nichts an.
 Mit dynamischem Tarif wird sie auch gelb, wenn der Strom gerade teuer ist und viel läuft.
-Börsenpreise kommen von Energy-Charts (Daten: Bundesnetzagentur | SMARD.de, CC BY 4.0), ersatzweise von aWATTar.
+Börsenpreise kommen von Energy-Charts (Daten: Bundesnetzagentur | SMARD.de, CC BY 4.0), ersatzweise von aWATTar. Jede Quelle hat zehn Sekunden Zeit, und die Zähler werden immer vor den Preisen abgefragt.
 Solange die App offen ist, fragt sie Leistung und Zählerstand alle 15 Sekunden ab. Den Zählerstand liefern Inexogy, Powerfox und Home Assistant (dort der aktuelle Sensorwert). Tibber liefert über diesen Weg beides nicht.
 
 ## Prognose (`Stats.kt`)
