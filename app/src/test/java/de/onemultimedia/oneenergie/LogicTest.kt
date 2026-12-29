@@ -91,6 +91,39 @@ class LogicTest {
         days(h, 365, 50.0); Stats.outlook(ctx, Kind.HEIZUNG, t)!!.let { assertEquals(18250.0, it.total!!, 1e-6); assertNull(it.cost) }
     }
 
+    @Test fun prognoseFuerDenMonat() {
+        val t = LocalDate.of(2026, 12, 11); val s = Settings(ctx)
+        fun days(id: Long, n: LongRange, v: Double) = db.putUsage(id, "D", n.associate { t.minusDays(it).toEpochDay() to v })
+        assertNull(Stats.month(ctx, Kind.STROM, t))
+        val m = db.addMeter(Kind.STROM, "S", "kWh", 1.0)
+        days(m, 1L..6L, 8.0); Stats.month(ctx, Kind.STROM, t)!!.let { assertNull(it.total); assertEquals(48.0, it.soFar!!, 1e-9) }
+        // Zehn gemessene Tage mit 10, davor 18 Tage mit 3: Schnitt 5,5 für heute und die 20 Tage danach
+        days(m, 1L..10L, 10.0); days(m, 11L..28L, 3.0); days(m, 0L..0L, 2.0)
+        val total = 100 + 21 * 5.5
+        Stats.month(ctx, Kind.STROM, t)!!.let { assertEquals(102.0, it.soFar!!, 1e-9); assertEquals(total, it.total!!, 1e-6); assertNull(it.cost) }
+        s.setPrice(Kind.STROM, Price(.3, 10.0))
+        assertEquals(total * .3 + 31 * 120.0 / 365, Stats.month(ctx, Kind.STROM, t)!!.cost!!, 1e-6)
+        // Heute schon mehr als im Schnitt: der gemessene Wert zählt
+        days(m, 0L..0L, 9.0); assertEquals(109 + 20 * 5.5, Stats.month(ctx, Kind.STROM, t)!!.total!!, 1e-6)
+        // Am Monatsersten gibt es noch keinen fertigen Tag, die Wochen davor reichen
+        val first = LocalDate.of(2027, 1, 1); db.putUsage(m, "D", (1L..28L).associate { first.minusDays(it).toEpochDay() to 4.0 })
+        Stats.month(ctx, Kind.STROM, first)!!.let { assertNull(it.soFar); assertEquals(124.0, it.total!!, 1e-6) }
+        // Heizung folgt nur den jüngsten 14 Tagen
+        val h = db.addMeter(Kind.HEIZUNG, "H", "kWh", 1.0); days(h, 1L..14L, 50.0); days(h, 15L..28L, 10.0)
+        assertEquals(1550.0, Stats.month(ctx, Kind.HEIZUNG, t)!!.total!!, 1e-6)
+        // Zweiter Zähler ohne Werte: lieber keine Summe als eine zu kleine
+        db.addMeter(Kind.HEIZUNG, "H2", "kWh", 1.0); Stats.month(ctx, Kind.HEIZUNG, t)!!.let { assertNull(it.total); assertEquals(500.0, it.soFar!!, 1e-6) }
+    }
+
+    @Test fun monatsprognoseMitDynamischemTarif() {
+        val t = LocalDate.of(2026, 12, 11); val s = Settings(ctx); val m = db.addMeter(Kind.STROM, "S", "kWh", 1.0)
+        db.putUsage(m, "D", (1L..28L).associate { t.minusDays(it).toEpochDay() to 10.0 })
+        s.setOwnDynamic(.181, 0.0, t.minusDays(40)); assertNull(Stats.month(ctx, Kind.STROM, t)!!.cost)
+        // Für kommende Tage gibt es noch keine Börsenpreise, dafür zählt der Durchschnitt
+        db.putPrices((0L..30L).flatMap { d -> (0 until 24).map { Slot(t.minusDays(d).startSec() + it * 3600L, 3600, .1) } })
+        assertEquals(310 * .3, Stats.month(ctx, Kind.STROM, t)!!.cost!!, 1e-6)
+    }
+
     @Test fun abrechnungenVergleichen() {
         fun year(y: Int, h: Item, w: Item, trash: Double, prepaid: Double?) = Bill(LocalDate.of(y, 1, 1), LocalDate.of(y, 12, 31), mapOf(Post.HEIZUNG to h, Post.WASSER to w, Post.MUELL to trash.let { Item(it) }), prepaid)
         val a = year(2024, Item(1000.0, 10000.0), Item(100.0, 50.0), 80.0, 1200.0); val b = year(2025, Item(1080.0, 9000.0), Item(90.0, 45.0), 80.5, 1200.0)

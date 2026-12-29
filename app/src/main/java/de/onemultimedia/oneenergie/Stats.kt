@@ -43,6 +43,9 @@ class Summary(
 /** Voraussichtlicher Verbrauch der nächsten zwölf Monate. Ohne [total] sagt [basis], was noch fehlt. */
 class Outlook(val kind: Kind, val total: Double?, val cost: Double?, val basis: String)
 
+/** Vorläufiger Verbrauch des laufenden Monats bis zum Monatsende, [soFar] ist davon schon gemessen. Ohne [total] fehlen Werte. */
+class MonthOutlook(val kind: Kind, val soFar: Double?, val total: Double?, val cost: Double?)
+
 object Stats {
     /** Mit einem ganzen Jahr an Werten zählt das letzte Jahr, sonst der Schnitt der letzten zwei Monate. Heizung schwankt dafür zu stark mit der Jahreszeit. */
     fun outlook(ctx: Context, kind: Kind, today: LocalDate = LocalDate.now()): Outlook? {
@@ -60,9 +63,37 @@ object Stats {
             }
         }
         val s = Settings(ctx)
-        val unit = if (kind == Kind.STROM && s.isDynamic(today)) db.prices(today.minusDays(30).startSec(), today.plusDays(1).startSec()).takeIf { it.isNotEmpty() }?.let { l -> s.endPrice(l.map { it.eur }.average(), today) }
+        val unit = if (kind == Kind.STROM && s.isDynamic(today)) meanPrice(db, s, today)
             else s.price(kind, today).perUnit.takeIf { it > 0 }
         return Outlook(kind, total, unit?.let { it * total + s.base(kind, today) * 12 }, if (year) "wie im letzten Jahr" else "nach den letzten Wochen")
+    }
+
+    /** Durchschnittlicher Endpreis der letzten 30 Tage mit dynamischem Tarif. */
+    private fun meanPrice(db: Db, s: Settings, today: LocalDate): Double? =
+        db.prices(today.minusDays(30).startSec(), today.plusDays(1).startSec()).takeIf { it.isNotEmpty() }?.let { l -> s.endPrice(l.map { it.eur }.average(), today) }
+
+    /**
+     * Gemessene Tage zählen wie gemessen, alle anderen Tage des Monats mit dem Schnitt der letzten vier Wochen.
+     * Heizung nimmt davon nur die jüngsten 14 Tage, weil sie dem Wetter folgt. Der laufende Tag zählt mindestens mit dem Schnitt.
+     */
+    fun month(ctx: Context, kind: Kind, today: LocalDate = LocalDate.now()): MonthOutlook? {
+        val db = Db.get(ctx); val meters = db.meters().filter { it.kind == kind }
+        if (meters.isEmpty()) return null
+        val (from, to) = Period.MONAT.range(today)
+        val days = HashMap<LocalDate, Double>(); var soFar: Double? = null; var enough = true
+        for (m in meters) {
+            val d = db.days(m, minOf(from, today.minusDays(28)), today)
+            d.filterKeys { it >= from }.values.takeIf { it.isNotEmpty() }?.let { soFar = (soFar ?: 0.0) + it.sum() }
+            val near = d.filterKeys { it >= today.minusDays(28) && it < today }.toSortedMap().values.toList().takeLast(if (kind == Kind.HEIZUNG) 14 else 28)
+            if (near.size < 7) { enough = false; continue }
+            val mean = near.average()
+            for (i in 0L..ChronoUnit.DAYS.between(from, to)) {
+                val day = from.plusDays(i); val v = d[day]
+                days.merge(day, if (v == null) mean else if (day == today) maxOf(v, mean) else v, Double::plus)
+            }
+        }
+        if (!enough) return MonthOutlook(kind, soFar, null, null)
+        return MonthOutlook(kind, soFar, days.values.sum(), cost(ctx, kind, days, meters, meanPrice(db, Settings(ctx), today)))
     }
 
     fun summary(ctx: Context, kind: Kind, period: Period, anchor: LocalDate, now: LocalDateTime = LocalDateTime.now()): Summary {
@@ -105,12 +136,12 @@ object Stats {
         )
     }
 
-    /** Rechnet Tag für Tag, weil sich Preise zu einem Datum ändern. Kennt die App für einen Tag keinen Preis, gibt es keine Summe. */
-    private fun cost(ctx: Context, kind: Kind, days: Map<LocalDate, Double>, meters: List<Meter>): Double? {
+    /** Rechnet Tag für Tag, weil sich Preise zu einem Datum ändern. Kennt die App für einen Tag keinen Preis, gibt es keine Summe. [fallback] springt für Tage ohne Börsenpreis ein. */
+    private fun cost(ctx: Context, kind: Kind, days: Map<LocalDate, Double>, meters: List<Meter>, fallback: Double? = null): Double? {
         val s = Settings(ctx); val db = Db.get(ctx)
         val rules = CostRules(s, kind)
         return days.entries.sumOf { (day, v) ->
-            val units = if (rules.dynamic(day)) dynamicCost(db, s, day, v, meters) ?: return null
+            val units = if (rules.dynamic(day)) dynamicCost(db, s, day, v, meters) ?: fallback?.times(v) ?: return null
             else rules.fixed(day).also { if (it <= 0) return null } * v
             units + rules.base(day) * 12 / 365
         }

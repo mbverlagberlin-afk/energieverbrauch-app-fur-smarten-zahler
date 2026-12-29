@@ -66,7 +66,7 @@ import kotlin.math.roundToInt
 
 private class Usage(
     val kinds: List<Summary>, val empty: Boolean, val errors: List<String>, val now: Now?, val stands: Map<Kind, List<Stand>>,
-    val outlook: List<Outlook>, val prices: List<PriceHour>
+    val month: List<MonthOutlook>, val outlook: List<Outlook>, val prices: List<PriceHour>
 )
 
 /** Lädt neu, sobald sich etwas in der Datenbank ändert. */
@@ -89,7 +89,7 @@ fun UsageScreen(
         Usage(
             Kind.entries.map { Stats.summary(x, it, period, anchor) }, meters.isEmpty(),
             db.connections().mapNotNull { con -> s.error(con.id)?.let { "${con.provider.title}: $it" } }, NowCalc.load(x),
-            Kind.entries.associateWith { k -> stands(x, meters.filter { it.kind == k }) }, Kind.entries.mapNotNull { Stats.outlook(x, it) },
+            Kind.entries.associateWith { k -> stands(x, meters.filter { it.kind == k }) }, Kind.entries.mapNotNull { Stats.month(x, it) }, Kind.entries.mapNotNull { Stats.outlook(x, it) },
             if (period == Period.TAG && meters.any { it.kind == Kind.STROM }) NowCalc.prices(x, anchor) else emptyList()
         )
     }
@@ -125,9 +125,38 @@ fun UsageScreen(
                 Combined(data.kinds, period, data.prices)
                 KindList(data.kinds, period, data.stands, onDetail) { onTab(if (it == Kind.STROM) 2 else 1) }
             } else Detail(data.kinds.first { it.kind == detail }, period, data.stands[detail].orEmpty(), data.prices.takeIf { detail == Kind.STROM }.orEmpty())
+            data.month.filter { detail == null || it.kind == detail }.takeIf { it.isNotEmpty() }?.let { MonthCard(it, today) }
             data.outlook.filter { detail == null || it.kind == detail }.takeIf { it.isNotEmpty() }?.let { OutlookCard(it) }
         }
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+/** Womit der laufende Monat voraussichtlich endet. */
+@Composable
+private fun MonthCard(list: List<MonthOutlook>, today: LocalDate) {
+    val c = LocalPalette.current; val costs = list.mapNotNull { it.cost }
+    CardBox {
+        Row(Modifier.fillMaxWidth()) {
+            Text("Prognose für ${today.format(de("MMMM"))}", Modifier.alignByBaseline().weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            if (costs.size > 1 && costs.size == list.size) Text("ca. ${num(costs.sum(), 0)} €", Modifier.alignByBaseline(), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+        list.forEach { o ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                KindTile(o.kind)
+                Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                    Text(o.kind.title, fontWeight = FontWeight.SemiBold)
+                    o.soFar?.let { val (v, u) = amount(o.kind, it); Text("Bisher $v $u", color = c.ink2, fontSize = 13.sp) }
+                    if (o.total == null) Text("Dafür braucht die App Werte aus mindestens 7 der letzten 28 Tage", color = c.ink2, fontSize = 13.sp)
+                }
+                if (o.total != null) Column(horizontalAlignment = Alignment.End) {
+                    val (v, u) = amount(o.kind, o.total)
+                    Text("ca. $v $u", fontWeight = FontWeight.Bold)
+                    o.cost?.let { Text("ca. ${num(it, 0)} €", color = c.ink2, fontSize = 13.sp) }
+                }
+            }
+        }
+        if (list.any { it.total != null }) Text("Vorläufig bis zum Monatsende: Fehlende Tage sind nach deinem Verbrauch der letzten Wochen geschätzt.", color = c.ink2, fontSize = 13.sp)
     }
 }
 

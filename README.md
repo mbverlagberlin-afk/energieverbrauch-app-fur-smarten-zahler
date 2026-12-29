@@ -22,6 +22,10 @@ Mit dynamischem Tarif wird sie auch gelb, wenn der Strom gerade teuer ist und vi
 Börsenpreise kommen von Energy-Charts (Daten: Bundesnetzagentur | SMARD.de, CC BY 4.0), ersatzweise von aWATTar.
 Solange die App offen ist, fragt sie Leistung und Zählerstand alle 15 Sekunden ab. Den Zählerstand liefern Inexogy, Powerfox und Home Assistant (dort der aktuelle Sensorwert). Tibber liefert über diesen Weg beides nicht.
 
+## Prognose (`Stats.kt`)
+Laufender Monat: gemessene Tage zählen wie gemessen, die übrigen mit dem Schnitt der letzten 28 Tage (Heizung: jüngste 14 Werte). Unter sieben Werten zeigt sie nichts an.
+Zwölf Monate: mit einem ganzen Jahr an Werten wie im letzten Jahr, sonst nach den letzten zwei Monaten.
+
 ## Tarife (`Tariffs.kt`)
 Preise für Berlin zum Auswählen, mit Stichtagen: Ändert sich ein Preis, kommt ein weiterer `Step` dazu, dann bleiben alte Kosten richtig. `checked` ist der Tag der letzten Prüfung.
 Quellen: GASAG-Preisblatt, BEW-Preisblatt Stadtwärme Klassik Plus, Berliner Wasserbetriebe, Berliner Stadtwerke (auch für den Grundversorger Vattenfall), Tibber, Stromnetz Berlin, Übertragungsnetzbetreiber.

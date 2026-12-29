@@ -104,6 +104,7 @@ class ScreenTest {
         seed(); rule.setContent { AppTheme(false) { Root() } }
         await("342 W"); shot("1_tag")
         rule.onNodeWithText("Monat").performClick(); await("Vormonat"); Thread.sleep(300); shot("2_monat")
+        rule.onNodeWithText("Vorläufig bis zum Monatsende", substring = true).performScrollTo(); shot("19_prognose_monat")
         rule.onNodeWithText("Vergleiche den Betrag", substring = true).performScrollTo(); shot("17_prognose")
         rule.onNode(hasText("Strom") and hasClickAction()).performScrollTo().performClick(); await("Balken antippen"); shot("3_strom_monat")
         rule.onNodeWithText("Jahr").performClick(); await("Januar"); shot("4_strom_jahr")
