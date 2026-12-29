@@ -7,6 +7,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -175,6 +176,19 @@ class ProviderTest {
         val b = Boerse(server.url("/price"), server.url("/v1/marketdata"))
         assertEquals(listOf(.1025, -.003), b.fetch(today, today).map { it.eur })
         down = true; assertEquals(listOf(Slot(t, 3600, .088)), b.fetch(today, today))
+    }
+
+    /** Eine Quelle, die nie antwortet, darf den Abruf nur kurz aufhalten. */
+    @Test fun boerseHaengt() {
+        val t = today.startSec(); val hang = MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE); var both = false
+        serve { r ->
+            if (r.requestUrl!!.encodedPath == "/price" || both) hang
+            else json("""{"data":[{"start_timestamp":${t * 1000},"end_timestamp":${(t + 3600) * 1000},"marketprice":88.0}]}""")
+        }
+        val b = Boerse(server.url("/price"), server.url("/v1/marketdata"), 1); val start = System.nanoTime()
+        assertEquals(listOf(Slot(t, 3600, .088)), b.fetch(today, today))
+        both = true; assertThrows(ProviderException::class.java) { b.fetch(today, today) }
+        assertTrue((System.nanoTime() - start) / 1e9 < 10)
     }
 
     @Test fun homeAssistant() {

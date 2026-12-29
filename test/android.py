@@ -88,6 +88,8 @@ try:
     adb('uninstall', P)
     r = adb('install', '-r', sys.argv[1]).decode()
     if 'Success' not in r: raise SystemExit('Installation fehlgeschlagen: ' + r)
+    # Der Ablauf läuft ohne Werbung: Banner und Fenster verschieben oder verdecken sonst die Knöpfe. Mit Werbung startet die App am Ende.
+    sh('settings put global holdir_ohne_werbung 1')
     sh(f'am start -n {P}/.MainActivity'); wait('Womit'); shot('1_start')
 
     tap('Stromzähler verbinden'); wait('Smarte Zähler'); tap('Home Assistant'); wait('Adresse')
@@ -185,6 +187,9 @@ try:
     t = wait('Posten erkannt', 90); shot('13_erkannt')
     if '1004,55' not in t: fail('Heizkosten 1.004,55 nicht aus dem PDF erkannt')
     bis('Speichern'); tap('Speichern'); wait('Nebenkosten'); print('Konto fertig')
+    sh(f'settings put global holdir_ohne_werbung 0; am force-stop {P}; am start -n {P}/.MainActivity'); time.sleep(20); shot('14_werbung')
+    print('Mit Werbung:', texts()[:12], flush=True)
+    if not sh(f'pidof {P}').strip(): fail('Mit Werbung läuft die App nicht mehr')
     if P in adb('logcat', '-d', '-b', 'crash').decode(errors='replace'): fail('Absturz im Protokoll')
     print('Google-Versand:', re.findall(r"Transport backend '[^']*' is not registered", adb('logcat', '-d').decode(errors='replace'))[:1] or 'kein Hinweis im Protokoll')
     print('ALLES BESTANDEN')

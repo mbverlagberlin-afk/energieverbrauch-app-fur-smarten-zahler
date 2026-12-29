@@ -3,10 +3,12 @@ package de.onemultimedia.oneenergie
 import android.content.Context
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.util.concurrent.TimeUnit
 
 /** Börsenpreis in Euro je kWh, ohne Steuern und Aufschläge, gültig ab [ts] für [secs] Sekunden. */
 data class Slot(val ts: Long, val secs: Long, val eur: Double)
@@ -16,11 +18,15 @@ enum class Level { GUT, MITTEL, SCHLECHT }
 /**
  * Day-Ahead-Preise für Deutschland und Luxemburg. Die Preise für morgen gibt es ab etwa 13 Uhr.
  * Hauptquelle ist Energy-Charts (Daten: Bundesnetzagentur | SMARD.de, CC BY 4.0), Ersatz ist aWATTar.
+ * Antwortet eine Quelle nicht innerhalb von [seconds], geht es ohne sie weiter.
  */
 class Boerse(
     private val charts: HttpUrl = "https://api.energy-charts.info/price".toHttpUrl(),
-    private val awattar: HttpUrl = "https://api.awattar.de/v1/marketdata".toHttpUrl()
+    private val awattar: HttpUrl = "https://api.awattar.de/v1/marketdata".toHttpUrl(),
+    seconds: Long = 10
 ) {
+    private val client: OkHttpClient = http.newBuilder().callTimeout(seconds, TimeUnit.SECONDS).build()
+
     fun fetch(from: LocalDate, to: LocalDate): List<Slot> {
         val a = try { energyCharts(from, to) } catch (e: ProviderException) { emptyList() }
         return a.ifEmpty { awattar(from, to) }
@@ -28,7 +34,7 @@ class Boerse(
 
     private fun energyCharts(from: LocalDate, to: LocalDate): List<Slot> = parsing("Energy-Charts") {
         val u = charts.newBuilder().addQueryParameter("bzn", "DE-LU").addQueryParameter("start", "$from").addQueryParameter("end", "$to").build()
-        val o = JSONObject(call(Request.Builder().url(u).build(), "Energy-Charts"))
+        val o = JSONObject(call(Request.Builder().url(u).build(), "Energy-Charts", client))
         val t = o.getJSONArray("unix_seconds"); val p = o.getJSONArray("price")
         val points = (0 until minOf(t.length(), p.length())).filter { !p.isNull(it) }.map { t.getLong(it) to p.getDouble(it) / 1000 }.sortedBy { it.first }
         points.mapIndexed { i, (ts, v) ->
@@ -40,7 +46,7 @@ class Boerse(
 
     private fun awattar(from: LocalDate, to: LocalDate): List<Slot> = parsing("aWATTar") {
         val u = awattar.newBuilder().addQueryParameter("start", "${from.startSec() * 1000}").addQueryParameter("end", "${to.plusDays(1).startSec() * 1000}").build()
-        JSONObject(call(Request.Builder().url(u).build(), "aWATTar")).getJSONArray("data").objects().map {
+        JSONObject(call(Request.Builder().url(u).build(), "aWATTar", client)).getJSONArray("data").objects().map {
             val s = it.getLong("start_timestamp") / 1000
             Slot(s, it.getLong("end_timestamp") / 1000 - s, it.getDouble("marketprice") / 1000)
         }

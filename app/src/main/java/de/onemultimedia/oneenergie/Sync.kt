@@ -55,9 +55,11 @@ object Sync {
             withContext(Dispatchers.IO) {
                 val db = Db.get(ctx)
                 val meters = db.meters()
-                Boerse.update(ctx)
+                // Erst die Zähler: Eine träge Preisquelle soll die eigenen Werte nicht aufhalten.
                 for (c in db.connections()) syncConnection(ctx, c, meters.filter { it.connectionId == c.id }) { sourceFor(c.provider, JSONObject(Vault.open(c.secret))) }
+                Boerse.update(ctx)
             }
+            Db.changed()
             updateWidgets(ctx)
         } finally { running.value = false }
     }
@@ -68,7 +70,6 @@ object Sync {
     suspend fun live(ctx: Context) = lock.withLock {
         withContext(Dispatchers.IO) {
             val db = Db.get(ctx); val meters = db.meters()
-            Boerse.update(ctx)
             for (c in db.connections()) {
                 val own = meters.filter { it.connectionId == c.id }
                 if (own.isEmpty() || System.currentTimeMillis() < (pause[c.id] ?: 0)) continue
@@ -77,6 +78,8 @@ object Sync {
                     for (m in own) source.live(m.remoteId!!)?.let { Settings(ctx).setLive(m, it) }
                 } catch (e: ProviderException) { pause[c.id] = System.currentTimeMillis() + 120_000 }
             }
+            Db.changed()
+            Boerse.update(ctx)
         }
         Db.changed()
     }
