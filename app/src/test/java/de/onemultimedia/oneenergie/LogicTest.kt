@@ -155,6 +155,13 @@ class LogicTest {
         assertTrue(db.meters().isEmpty()); assertNull(db.lastDay(m))
     }
 
+    @Test fun zaehlerKommenVorDenPreisen() {
+        val c = db.addConnection(Provider.TIBBER, "", "{}"); db.addMeter(Kind.STROM, "S", "kWh", 1.0, c, "x"); var asked = false
+        // Der Abruf selbst scheitert hier am fehlenden Schlüsselspeicher, sein Ergebnis muss trotzdem schon feststehen.
+        kotlinx.coroutines.runBlocking { Sync.run(ctx) { assertNotNull(Settings(ctx).error(c)); asked = true } }
+        assertTrue(asked); assertFalse(Sync.running.value)
+    }
+
     @Test fun fehlerBleibtSichtbar() {
         val c = db.addConnection(Provider.TIBBER, "", ""); val m = db.addMeter(Kind.STROM, "S", "kWh", 1.0, c, "x")
         Sync.syncConnection(ctx, db.connections().single(), db.meters()) { throw ProviderException("weg") }

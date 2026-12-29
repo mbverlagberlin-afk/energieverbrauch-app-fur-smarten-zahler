@@ -5,6 +5,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.json.JSONObject
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -19,8 +20,12 @@ enum class Level { GUT, MITTEL, SCHLECHT }
  */
 class Boerse(
     private val charts: HttpUrl = "https://api.energy-charts.info/price".toHttpUrl(),
-    private val awattar: HttpUrl = "https://api.awattar.de/v1/marketdata".toHttpUrl()
+    private val awattar: HttpUrl = "https://api.awattar.de/v1/marketdata".toHttpUrl(),
+    limit: Duration = Duration.ofSeconds(10)
 ) {
+    /** Hängt eine Quelle, geht es nach [limit] mit der anderen weiter. */
+    private val client = http.newBuilder().callTimeout(limit).build()
+
     fun fetch(from: LocalDate, to: LocalDate): List<Slot> {
         val a = try { energyCharts(from, to) } catch (e: ProviderException) { emptyList() }
         return a.ifEmpty { awattar(from, to) }
@@ -28,7 +33,7 @@ class Boerse(
 
     private fun energyCharts(from: LocalDate, to: LocalDate): List<Slot> = parsing("Energy-Charts") {
         val u = charts.newBuilder().addQueryParameter("bzn", "DE-LU").addQueryParameter("start", "$from").addQueryParameter("end", "$to").build()
-        val o = JSONObject(call(Request.Builder().url(u).build(), "Energy-Charts"))
+        val o = JSONObject(call(Request.Builder().url(u).build(), "Energy-Charts", client))
         val t = o.getJSONArray("unix_seconds"); val p = o.getJSONArray("price")
         val points = (0 until minOf(t.length(), p.length())).filter { !p.isNull(it) }.map { t.getLong(it) to p.getDouble(it) / 1000 }.sortedBy { it.first }
         points.mapIndexed { i, (ts, v) ->
@@ -40,7 +45,7 @@ class Boerse(
 
     private fun awattar(from: LocalDate, to: LocalDate): List<Slot> = parsing("aWATTar") {
         val u = awattar.newBuilder().addQueryParameter("start", "${from.startSec() * 1000}").addQueryParameter("end", "${to.plusDays(1).startSec() * 1000}").build()
-        JSONObject(call(Request.Builder().url(u).build(), "aWATTar")).getJSONArray("data").objects().map {
+        JSONObject(call(Request.Builder().url(u).build(), "aWATTar", client)).getJSONArray("data").objects().map {
             val s = it.getLong("start_timestamp") / 1000
             Slot(s, it.getLong("end_timestamp") / 1000 - s, it.getDouble("marketprice") / 1000)
         }
@@ -60,7 +65,7 @@ class Boerse(
             try {
                 db.putPrices(source.fetch(maxOf(have ?: today, today.minusDays(60)), today.plusDays(1)))
                 s.boerseError = null
-            } catch (e: ProviderException) { s.boerseError = "Börsenpreise: ${e.message}" }
+            } catch (e: ProviderException) { s.boerseError = "Börsenpreise: ${e.message}"; Db.changed() }
         }
     }
 }

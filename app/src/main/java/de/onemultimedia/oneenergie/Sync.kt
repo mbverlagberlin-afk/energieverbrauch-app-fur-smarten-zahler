@@ -49,14 +49,15 @@ object Sync {
 
     fun now(ctx: Context) { val app = ctx.applicationContext; scope.launch { run(app) } }
 
-    suspend fun run(ctx: Context) = lock.withLock {
+    /** Erst die Zähler, dann die Börsenpreise: Eine langsame Preisquelle hält den Verbrauch nicht auf. */
+    suspend fun run(ctx: Context, prices: (Context) -> Unit = { Boerse.update(it) }) = lock.withLock {
         running.value = true
         try {
             withContext(Dispatchers.IO) {
                 val db = Db.get(ctx)
                 val meters = db.meters()
-                Boerse.update(ctx)
                 for (c in db.connections()) syncConnection(ctx, c, meters.filter { it.connectionId == c.id }) { sourceFor(c.provider, JSONObject(Vault.open(c.secret))) }
+                prices(ctx)
             }
             updateWidgets(ctx)
         } finally { running.value = false }
@@ -68,7 +69,6 @@ object Sync {
     suspend fun live(ctx: Context) = lock.withLock {
         withContext(Dispatchers.IO) {
             val db = Db.get(ctx); val meters = db.meters()
-            Boerse.update(ctx)
             for (c in db.connections()) {
                 val own = meters.filter { it.connectionId == c.id }
                 if (own.isEmpty() || System.currentTimeMillis() < (pause[c.id] ?: 0)) continue
@@ -77,8 +77,9 @@ object Sync {
                     for (m in own) source.live(m.remoteId!!)?.let { Settings(ctx).setLive(m, it) }
                 } catch (e: ProviderException) { pause[c.id] = System.currentTimeMillis() + 120_000 }
             }
+            Db.changed()
+            Boerse.update(ctx)
         }
-        Db.changed()
     }
 
     internal fun syncConnection(ctx: Context, c: Connection, meters: List<Meter>, open: () -> Source) {

@@ -163,6 +163,17 @@ class ProviderTest {
         assertThrows(ProviderException::class.java) { s.fetch("H:h", today) }
     }
 
+    @Test fun haengendePreisquelleHaeltNichtAuf() {
+        val s = today.startSec()
+        serve { r ->
+            if (r.requestUrl!!.encodedPath == "/price") MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE)
+            else json("""{"data":[{"start_timestamp":${s * 1000},"end_timestamp":${(s + 3600) * 1000},"marketprice":80.0}]}""")
+        }
+        val start = System.nanoTime()
+        val p = Boerse(server.url("/price"), server.url("/v1/marketdata"), java.time.Duration.ofMillis(500)).fetch(today, today)
+        assertEquals(.08, p.single().eur, 1e-9); assertTrue(System.nanoTime() - start < 10_000_000_000)
+    }
+
     @Test fun boerse() {
         val t = today.startSec(); var down = false
         serve { r ->

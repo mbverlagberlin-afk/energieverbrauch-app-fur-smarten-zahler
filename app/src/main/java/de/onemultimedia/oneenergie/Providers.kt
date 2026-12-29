@@ -73,9 +73,9 @@ fun sourceFor(p: Provider, secret: JSONObject): Source = when (p) {
 internal val http: OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
 
-internal fun call(req: Request, service: String): String {
+internal fun call(req: Request, service: String, client: OkHttpClient = http): String {
     try {
-        http.newCall(req).execute().use { r ->
+        client.newCall(req).execute().use { r ->
             val body = r.body?.string().orEmpty()
             when {
                 r.code == 401 || r.code == 403 -> throw ProviderException("$service hat die Anmeldung abgelehnt. Bitte Zugangsdaten prüfen.")
