@@ -180,8 +180,8 @@ class ScreenTest {
             assertTrue(web.takeRequest().let { it.path!!.endsWith("/register") && "\"privacy\":true" in it.body.readUtf8() })
             rule.onNodeWithText("Anmelden").performScrollTo().performClick(); await("Jetzt anmelden"); rule.onNodeWithText("Passwort").performTextClearance(); rule.onNodeWithText("E-Mail").performTextClearance()
             rule.onNodeWithText("E-Mail").performTextInput("a@example.com"); rule.onNodeWithText("Passwort").performTextInput("geheim"); shot("25_anmelden")
-            answer("""{"token":"1.x","email":"a@example.com"}"""); answer("""{"bills":[],"credits":1,"plus":"27.12.2027","offer":null}""")
-            rule.onNodeWithText("Jetzt anmelden").performScrollTo().performClick(); await("Noch 1 Auslesung frei"); await("HolDir Plus bis 27.12.2027"); shot("26_konto_an")
+            answer("""{"token":"1.x","email":"a@example.com"}"""); answer("""{"bills":[],"credits":1,"plus":"27.12.2099","offer":null}""")
+            rule.onNodeWithText("Jetzt anmelden").performScrollTo().performClick(); await("Noch 1 Auslesung frei"); await("Zählerheld Plus bis 27.12.2099"); shot("26_konto_an")
             assertTrue(Account.banner("""{"ad":1,"label":"Anzeige","title":"a","url":"https://example.com/","seite":"${Account.own}b"}""") == null && Account.banner("""{"ad":0,"label":"Eigenwerbung","title":"a","text":"b","button":"c","url":"https://oneberlinmedia.de/","seite":""}""") == null && Account.banner(null) == null)
             // Gebuchtes Firmenbanner: Bannerseite, Kennzeichnung und eine gezählte Einblendung
             val own = Account.own; Account.own = web.url("/").toString()
@@ -190,7 +190,7 @@ class ScreenTest {
                 web.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
                     override fun dispatch(r: okhttp3.mockwebserver.RecordedRequest) = okhttp3.mockwebserver.MockResponse().apply { when { r.path!!.endsWith("/hit") -> setBody("""{"ok":true}"""); r.path!!.endsWith("/banner") -> setBody("""{"banner":{"ad":7,"label":"Anzeige","title":"Bäckerei Muster","url":"${Account.own}?obs_click=7","seite":"${Account.own}b"}}"""); else -> setBody("""{"bills":[],"credits":1}""") } }
                 }
-                // Mit HolDir Plus keine Werbung und keine Anfrage, ohne Plus auch ohne Konto
+                // Mit Plus keine Werbung und keine Anfrage, ohne Plus auch ohne Konto
                 Account.forgetOffer(); assertTrue(runBlocking { Account.offer(ctx) } == null && web.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS) == null)
                 Settings(ctx).accountPlus = ""; Db.changed()
                 rule.waitUntil(5000) { rule.onAllNodesWithContentDescription("Bäckerei Muster").fetchSemanticsNodes().isNotEmpty() }; rule.onNodeWithContentDescription("Bäckerei Muster").performScrollTo(); page("hoehe:172"); await("Anzeige"); shot("27_konto_anzeige")
@@ -241,8 +241,24 @@ class ScreenTest {
     private fun longer() { val db = Db.get(ctx); val m = db.meters().first { it.type == Type.GAS }; val first = db.readings(m.id).first(); var v = first.value; var d = first.ts.toDate()
         repeat(28) { v -= 14 * 1.08 * (3.2 + 2.8 * cos((d.dayOfYear - 15) / 58.0)); d = d.minusDays(14); if (v > 0) db.addReading(m.id, d.atTime(12, 0).atZone(zone).toEpochSecond(), v) } }
 
-    @Test fun statistik() {
+    private fun plus() { Settings(ctx).setAccount("z1.x", "a@example.com"); Settings(ctx).accountPlus = "31.12.2099" }
+
+    @Test fun ohnePlus() {
         seed(); longer(); rule.setContent { AppTheme(false) { Root() } }
+        rule.onNodeWithText("Statistik").performClick(); await("Mit dem Vorjahr vergleichen"); await("Auf einen Blick"); shot("70_statistik_ohne_plus")
+        assertTrue(rule.onAllNodesWithText("Kosten nach Jahren").fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithText("Zuhause").performClick(); tap("Wohnung und Verträge"); await("Weitere Wohnungen und Verträge"); shot("71_wohnung_ohne_plus")
+        assertTrue(rule.onAllNodesWithText("Weitere Wohnung anlegen").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithText("Vertrag hinzufügen").fetchSemanticsNodes().isEmpty())
+        // Einmal eingetragene Verträge bleiben ohne Plus sichtbar, mit Plus geht alles auf.
+        Db.get(ctx).putContract(Contract(place = Place.HOME, branch = Branch.MIETE, name = "Hausverwaltung Muster", monthly = 780.0, number = "", cancelBy = null)); Db.changed(); await("Hausverwaltung Muster")
+        plus(); Db.changed(); await("Vertrag hinzufügen"); await("Weitere Wohnung anlegen")
+        Settings(ctx).accountPlus = LocalDate.now().format(de("dd.MM.yyyy")); assertTrue(Settings(ctx).plus)
+        Settings(ctx).accountPlus = LocalDate.now().minusDays(1).format(de("dd.MM.yyyy")); assertTrue(!Settings(ctx).plus)
+        plus(); Settings(ctx).setAccount(null, null); assertTrue(!Settings(ctx).plus)
+    }
+
+    @Test fun statistik() {
+        seed(); plus(); longer(); rule.setContent { AppTheme(false) { Root() } }
         rule.onNodeWithText("Statistik").performClick(); await("Kosten nach Jahren"); await("Auf einen Blick"); shot("40_statistik_strom"); tap("Angaben ergänzen"); await("Wohnung und Verträge"); rule.onNodeWithContentDescription("Zurück").performClick(); await("Kosten nach Jahren")
         tap("Heizung"); await("Bundesland wählen"); shot("41_statistik_ohne_ort")
         Db.get(ctx).putPlace(Place(Place.HOME, "Altbauwohnung", 72.0, "Berlin", 2)); weather(); Db.changed(); await("Außentemperatur, Berlin"); shot("42_statistik_heizung")
@@ -252,7 +268,7 @@ class ScreenTest {
     }
 
     @Test fun aussehenUndWohnung() {
-        seed(); longer(); weather(); Db.get(ctx).putPlace(Place(Place.HOME, "Altbauwohnung", 72.0, "Berlin")); rule.setContent { AppTheme { Root() } }
+        seed(); plus(); longer(); weather(); Db.get(ctx).putPlace(Place(Place.HOME, "Altbauwohnung", 72.0, "Berlin")); rule.setContent { AppTheme { Root() } }
         rule.onNodeWithText("Mehr").performClick(); await("Aussehen"); tap("Aussehen"); await("Beere"); shot("50_aussehen")
         rule.onNodeWithText("Dunkel").performClick(); rule.onNodeWithText("Beere").performClick(); rule.waitUntil(5000) { Settings(ctx).colors == Colors.BEERE && Settings(ctx).mode == Mode.DUNKEL }; shot("51_aussehen_beere_dunkel")
         rule.onNodeWithText("Statistik").performClick(); await("Kosten nach Jahren"); tap("Heizung"); await("Außentemperatur, Berlin"); shot("52_statistik_beere_dunkel")
@@ -278,7 +294,7 @@ class ScreenTest {
     }
 
     @Test fun zuhause() {
-        seed(); rule.setContent { AppTheme(false) { Root() } }
+        seed(); plus(); rule.setContent { AppTheme(false) { Root() } }
         rule.onNodeWithText("Zuhause").performClick(); await("Räume"); shot("32_zuhause")
         tap("Tarife und Abschlag"); await("Dein Abschlag"); tap("Abschlag eintragen"); rule.onAllNodesWithText("Strom").onLast().performClick().performTextInput("10"); tap("Abschlag speichern")
         await("zu niedrig"); rule.onNodeWithText("Abschlag ändern").performScrollTo(); shot("33_abschlag")

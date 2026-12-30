@@ -130,14 +130,16 @@ class Settings(private val ctx: Context, forPlace: String? = null) {
     /** Zugang zum Zählerheld-Konto, verschlüsselt. Null heißt: nicht angemeldet. */
     val account: String? get() = p.getString("konto", null)
     val accountMail: String get() = p.getString("konto_mail", null).orEmpty()
-    /** Ende von HolDir Plus als Datum, leer ohne Plus. */
+    /** Zählerheld Plus läuft gerade. Gilt auch ohne Internet bis zum Enddatum, der letzte Tag zählt mit. */
+    val plus: Boolean get() = account != null && try { java.time.LocalDate.parse(accountPlus, java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")) >= java.time.LocalDate.now() } catch (e: java.time.format.DateTimeParseException) { false }
+    /** Letzter Tag von Zählerheld Plus als Datum, leer ohne Plus. */
     var accountPlus: String
         get() = p.getString("accountPlus", null).orEmpty()
         set(v) = p.edit().putString("accountPlus", v).apply()
     var accountCredits: Int
         get() = p.getInt("konto_guthaben", 0)
         set(v) = p.edit().putInt("konto_guthaben", v).apply()
-    fun setAccount(sealed: String?, mail: String?) { p.edit().putString("konto", sealed).putString("konto_mail", mail).remove("konto_guthaben").apply(); Db.changed() }
+    fun setAccount(sealed: String?, mail: String?) { p.edit().putString("konto", sealed).putString("konto_mail", mail).remove("konto_guthaben").remove("accountPlus").apply(); Db.changed() }
 
     /** Der eingetragene Abschlag, sonst der Betrag aus dem Vertrag dieser Wohnung. */
     fun advance(k: Kind): Double? = ownAdvance(k) ?: Db.get(ctx).contracts(at.removePrefix("@").ifEmpty { Place.HOME })

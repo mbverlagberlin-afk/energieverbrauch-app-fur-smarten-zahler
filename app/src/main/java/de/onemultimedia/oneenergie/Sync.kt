@@ -59,7 +59,9 @@ object Sync {
                 for (c in db.connections()) syncConnection(ctx, c, meters.filter { it.connectionId == c.id }) { sourceFor(c.provider, JSONObject(Vault.open(c.secret))) }
                 prices(ctx)
                 Weather.update(ctx)
-                Account.devices(ctx)
+                // Holt auch, ob Plus gekauft oder abgelaufen ist.
+                Account.sync(ctx)
+                if (Settings(ctx).plus) Account.devices(ctx)
             }
             Db.changed()
             updateWidgets(ctx)

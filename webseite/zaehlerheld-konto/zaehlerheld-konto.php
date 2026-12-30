@@ -2,13 +2,13 @@
 /**
  * Plugin Name: Zählerheld Konto
  * Description: Kundenkonto für die App Zählerheld auf eigener Seite (/zaehlerheld/): Nebenkostenabrechnungen eintragen oder aus dem PDF auslesen, Jahre vergleichen, mit der App abgleichen. Shortcode [zaehlerheld]. Nutzt WooCommerce für Konten und Bezahlung.
- * Version: 1.11.1
+ * Version: 1.12.0
  * Author: OneBerlin Media
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
 
-const ZHK_VERSION = '1.11.1';
+const ZHK_VERSION = '1.12.0';
 require __DIR__ . '/auslesen.php';
 
 /** Posten wie in der App (Bills.kt). Die Schlüssel stehen in gespeicherten Daten und dürfen sich nicht ändern. */
@@ -134,7 +134,8 @@ add_action('template_redirect', function () {
     else { $r = zhk_check_login($email, $password); if (!is_wp_error($r)) $r = $r->ID; }
     if (is_wp_error($r)) { $GLOBALS['zhk_error'] = wp_strip_all_tags($r->get_error_message()); return; }
     wp_set_current_user($r); wp_set_auth_cookie($r, true);
-    wp_safe_redirect(get_permalink((int) get_option('zhk_page'))); exit;
+    $k = zhk_plus_wish();
+    wp_safe_redirect($k ? zhk_plus_url($k) : get_permalink((int) get_option('zhk_page'))); exit;
 });
 
 /**
@@ -260,19 +261,20 @@ function zhk_data_sync($id, $epoch, $since, $items) {
 }
 
 // ---------- Auslesungen ----------
-// Kostenlos für alle, bezahlt durch Werbebanner. Die Grenze schützt nur vor Missbrauch. Früher gekauftes Guthaben gilt weiter.
+// Gehört zu Zählerheld Plus. Die Grenze schützt nur vor Missbrauch. Früher gekauftes Guthaben gilt weiter.
 const ZHK_FREE = 20;
 function zhk_reads($user_id) { return array_values(array_filter((array) get_user_meta($user_id, 'zhk_reads', true), function ($t) { return is_int($t) && $t > time() - YEAR_IN_SECONDS; })); }
-function zhk_credits($user_id) { return (int) get_user_meta($user_id, 'zhk_credits', true) + max(0, ZHK_FREE - count(zhk_reads($user_id))); }
+function zhk_credits($user_id) { return (int) get_user_meta($user_id, 'zhk_credits', true) + (zhk_plus_end($user_id) !== '' ? max(0, ZHK_FREE - count(zhk_reads($user_id))) : 0); }
 function zhk_spend($user_id) {
     global $wpdb; $r = zhk_reads($user_id);
-    if (count($r) < ZHK_FREE) { $r[] = time(); return (bool) update_user_meta($user_id, 'zhk_reads', $r); }
+    if (zhk_plus_end($user_id) !== '' && count($r) < ZHK_FREE) { $r[] = time(); return (bool) update_user_meta($user_id, 'zhk_reads', $r); }
     // In einem Schritt, damit zwei gleichzeitige Aufrufe nicht dasselbe Guthaben nutzen
     $ok = $wpdb->query($wpdb->prepare("UPDATE {$wpdb->usermeta} SET meta_value=meta_value-1 WHERE user_id=%d AND meta_key='zhk_credits' AND meta_value+0>0", $user_id));
     wp_cache_delete($user_id, 'user_meta');
     return (bool) $ok;
 }
 require __DIR__ . '/werbung.php';
+require __DIR__ . '/plus.php';
 require __DIR__ . '/texte.php';
 
 function zhk_paid($order_id) {
@@ -296,7 +298,7 @@ function zhk_permission(WP_REST_Request $r) {
     if ($token) { $id = zhk_token_user($token); wp_set_current_user($id); }
     return is_user_logged_in() ? true : new WP_Error('zhk_login', 'Bitte neu anmelden.', array('status' => 401));
 }
-function zhk_state() { $id = get_current_user_id(); return array('bills' => zhk_bills($id), 'credits' => zhk_credits($id), 'offer' => zhk_offer(), 'plus' => (string) apply_filters('zhk_plus', '', $id), 'email' => wp_get_current_user()->user_email); }
+function zhk_state() { $id = get_current_user_id(); return array('bills' => zhk_bills($id), 'credits' => zhk_credits($id), 'offer' => zhk_offer(), 'plus' => zhk_plus_end($id), 'email' => wp_get_current_user()->user_email); }
 
 add_action('rest_api_init', function () {
     $route = function ($path, $method, $call, $open = false) {
@@ -337,6 +339,7 @@ add_action('rest_api_init', function () {
     });
     $route('/data', 'POST', function ($r) {
         $id = get_current_user_id();
+        if (zhk_plus_end($id) === '') return new WP_Error('zhk_plus', 'Der Abgleich zwischen Geräten gehört zu Zählerheld Plus. Auf diesem Gerät ist alles noch da.', array('status' => 402));
         if (zhk_limited('data' . $id, 1200, HOUR_IN_SECONDS)) return new WP_Error('zhk', 'Zu viele Abgleiche. Bitte warte eine Stunde.', array('status' => 429));
         return zhk_data_sync($id, $r['epoch'], $r['since'], $r['items']);
     });
@@ -353,6 +356,7 @@ add_action('rest_api_init', function () {
         if (!is_string($text) || strlen($text) > 300000) return new WP_Error('zhk', 'Das Dokument ist zu groß.', array('status' => 400));
         // Dasselbe Dokument kostet eine Woche lang nicht noch einmal, falls beim ersten Mal die Verbindung abriss. Gemerkt wird nur eine Prüfsumme.
         $seen = 'zhk_' . md5('text' . $id . $text . wp_salt()); $free = (bool) get_transient($seen);
+        if (!$free && zhk_credits($id) < 1 && zhk_plus_end($id) === '') return new WP_Error('zhk_plus', 'Das Auslesen gehört zu Zählerheld Plus. Von Hand eintragen bleibt kostenlos.', array('status' => 402));
         if (!$free && zhk_credits($id) < 1) return new WP_Error('zhk_credit', 'Du hast in den letzten zwölf Monaten schon ' . ZHK_FREE . ' Abrechnungen auslesen lassen. Von Hand eintragen geht weiter.', array('status' => 402));
         if (zhk_limited('read' . $id, 30, HOUR_IN_SECONDS)) return new WP_Error('zhk', 'Zu viele Versuche. Bitte warte eine Stunde.', array('status' => 429));
         $b = zhk_read($text);
@@ -404,7 +408,7 @@ add_action('template_redirect', function () {
 // Vorschaubild, wenn die Seite in sozialen Medien geteilt wird
 add_filter('jetpack_open_graph_tags', function ($t) {
     if (!zhk_is_page()) return $t;
-    return array_merge($t, array('og:title' => 'Zählerheld: Strom, Heizung und Wasser im Griff', 'og:description' => 'Kostenlose Android-App für Verbrauch und Kosten. Dazu Nebenkostenabrechnungen auslesen und Jahre vergleichen.',
+    return array_merge($t, array('og:title' => 'Zählerheld: Strom, Heizung und Wasser im Griff', 'og:description' => 'Android-App für Verbrauch und Kosten. Mit Plus kommen Vorjahresvergleich, Verträge und das Auslesen der Nebenkosten dazu.',
         'og:image' => plugins_url('assets/vorschau.jpg', __FILE__), 'og:image:width' => 1200, 'og:image:height' => 630, 'og:image:alt' => 'Zählerheld auf dem Handy', 'twitter:card' => 'summary_large_image', 'twitter:image' => plugins_url('assets/vorschau.jpg', __FILE__)));
 }, 99);
 // Mit „Zählerheld“ im Hauptmenü bräuchte es sonst eine zweite Zeile.
@@ -425,13 +429,14 @@ function zhk_page_html() {
         wp_enqueue_script('zhk', $url . 'konto.js', array(), $v, true);
         wp_add_inline_script('zhk', 'window.ZHK=' . wp_json_encode(array(
             'hit' => esc_url_raw(rest_url('onestream/v1/hit')), 'api' => esc_url_raw(rest_url('zaehlerheld/v1')), 'nonce' => wp_create_nonce('wp_rest'), 'posts' => zhk_posts(),
+            'plus' => array_values(array_filter(array_map(function ($k) { return array('name' => ZHK_PLUS[$k][0], 'price' => zhk_plus_price($k), 'url' => zhk_plus_url($k)); }, array_keys(ZHK_PLUS)), function ($x) { return $x['price'] !== ''; })), 'perks' => ZHK_PLUS_TEXT,
             'pdf' => $url . 'pdf.min.js?ver=' . $v, 'worker' => $url . 'pdf.worker.min.js?ver=' . $v
         )) . ';', 'before');
         $out = wp_logout_url(get_permalink());
-        return '<div class="zhk"><div class="zhk-bar"><strong>Zählerheld</strong><span>' . esc_html(wp_get_current_user()->user_email) . '</span><a href="' . esc_url($out) . '">Abmelden</a></div><div id="zhk-app"><p>Lädt …</p><noscript>Bitte schalte JavaScript ein.</noscript></div><p class="zhk-applink"><img src="' . esc_url($url . 'symbol.webp') . '" alt="" width="44" height="44"><span>Zählerheld gibt es auch als kostenlose Android-App. <a href="' . esc_url(add_query_arg('zhk_app', 1, get_permalink())) . '">App holen</a></span></p></div>';
+        return '<div class="zhk"><div class="zhk-bar"><strong>Zählerheld</strong><span>' . esc_html(wp_get_current_user()->user_email) . '</span><a href="' . esc_url($out) . '">Abmelden</a></div><div id="zhk-app"><p>Lädt …</p><noscript>Bitte schalte JavaScript ein.</noscript></div><p class="zhk-applink"><img src="' . esc_url($url . 'symbol.webp') . '" alt="" width="44" height="44"><span>Zählerheld gibt es auch als Android-App. <a href="' . esc_url(add_query_arg('zhk_app', 1, get_permalink())) . '">App holen</a></span></p></div>';
     }
     $err = $GLOBALS['zhk_error'] ?? ''; $new = ($GLOBALS['zhk_tab'] ?? '') === 'neu'; $mail = isset($_POST['email']) ? sanitize_email(wp_unslash($_POST['email'])) : '';
-    $nonce = '<input type="hidden" name="_zhk" value="' . esc_attr(wp_create_nonce('zhk_konto')) . '"><input type="text" name="webseite" class="zhk-hp" tabindex="-1" autocomplete="off" aria-hidden="true">';
+    $nonce = (zhk_plus_wish() ? '<input type="hidden" name="zhk_kauf" value="' . esc_attr(zhk_plus_wish()) . '">' : '') . '<input type="hidden" name="_zhk" value="' . esc_attr(wp_create_nonce('zhk_konto')) . '"><input type="text" name="webseite" class="zhk-hp" tabindex="-1" autocomplete="off" aria-hidden="true">';
     $msg = function ($on) use ($err) { return $on && $err ? '<p class="zhk-error" role="alert">' . esc_html($err) . '</p>' : ''; };
     ob_start(); require __DIR__ . '/seite.php'; return ob_get_clean();
 }

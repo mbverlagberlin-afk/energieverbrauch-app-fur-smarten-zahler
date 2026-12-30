@@ -51,7 +51,7 @@
     const bills = list(), b = bills.find(x => x.uid === chosen) || bills[0]; const out = [];
     if (note) out.push(el('p', { class: 'zhk-note', role: 'status' }, note));
     if (homes.size > 1) out.push(el('label', { class: 'zhk-card' }, 'Wohnung ', el('select', { onchange: e => { place = e.target.value; chosen = null; home(); } }, [...homes].map(([k, n]) => el('option', { value: k, selected: k === place }, n)))));
-    if (!b) out.push(el('section', { class: 'zhk-hero' }, el('h2', {}, 'Deine erste Abrechnung'), el('p', {}, 'Trage sie von Hand ein oder lies sie aus dem PDF aus. Ab der zweiten siehst du, was teurer geworden ist.')));
+    if (!b) out.push(el('section', { class: 'zhk-hero' }, el('h2', {}, 'Deine erste Abrechnung'), el('p', {}, 'Trage sie von Hand ein. Mit Plus liest das Konto sie aus dem PDF aus. Ab der zweiten siehst du, was teurer geworden ist.')));
     else {
       const t = total(b), due = b.prepaid === null || b.prepaid === undefined ? null : t - b.prepaid;
       out.push(el('section', { class: 'zhk-hero' }, el('p', {}, 'Abrechnung ' + title(b)), el('div', { class: 'zhk-big' }, euro(t)), el('p', {}, euro(t / days(b) * 365.25 / 12) + ' im Monat'),
@@ -61,9 +61,9 @@
       out.push(el('section', { class: 'zhk-card' }, el('h3', {}, 'Posten'), Object.entries(b.items).sort((x, y) => y[1].cost - x[1].cost).map(([k, i]) => row(Z.posts[k][0], i.usage !== null ? `${num(i.usage)} ${Z.posts[k][1]}` : null, euro(i.cost))),
         el('button', { class: 'zhk-btn zhk-ghost', onclick: () => form(b) }, 'Bearbeiten')));
     }
-    out.push(actions(), offer());
+    out.push(actions(), plus(), offer());
     out.push(el('p', { class: 'zhk-small' }, 'Der Vergleich hilft beim Einordnen und ersetzt keine Rechtsberatung. ', el('br'), bills.length > 0 && el('button', { class: 'zhk-text', onclick: wipe }, 'Alle Abrechnungen löschen'), ' ', el('button', { class: 'zhk-text', onclick: leave }, 'Konto löschen')));
-    root.replaceChildren(...out);
+    root.replaceChildren(...out.filter(Boolean));
   }
   const row = (name, sub, value, sub2) => el('div', { class: 'zhk-row' }, el('div', {}, el('span', {}, name), sub && el('small', {}, sub)), el('div', {}, el('strong', {}, value), sub2 && el('small', {}, sub2)));
 
@@ -86,9 +86,15 @@
     const file = el('input', { type: 'file', accept: 'application/pdf,.pdf', id: 'zhk-file', class: 'zhk-file', onchange: e => e.target.files[0] && read(e.target.files[0]) });
     return el('section', { class: 'zhk-card' }, el('h3', {}, 'Neue Abrechnung'), el('div', { class: 'zhk-buttons' }, el('button', { class: 'zhk-btn', onclick: () => form(null) }, 'Von Hand eintragen'),
       state.credits > 0 && [file, el('label', { for: 'zhk-file', class: 'zhk-btn zhk-ghost' }, 'PDF auslesen')]),
-      el('p', { class: 'zhk-small' }, state.credits > 0 ? 'Auslesen ist kostenlos. Die Datei bleibt auf deinem Gerät, nur der Text wird kurz ausgewertet und nicht gespeichert.' : 'Mehr Auslesungen sind in diesen zwölf Monaten nicht möglich. Von Hand eintragen geht weiter.'));
+      el('p', { class: 'zhk-small' }, state.credits > 0 ? 'Die Datei bleibt auf deinem Gerät, nur der Text wird kurz ausgewertet und nicht gespeichert.' : state.plus ? 'Mehr Auslesungen sind in diesen zwölf Monaten nicht möglich. Von Hand eintragen geht weiter.' : 'Von Hand eintragen ist kostenlos. Mit Zählerheld Plus liest das Konto die Abrechnung für dich aus dem PDF aus.'));
   }
-  // Werbung bezahlt das kostenlose Auslesen. Einblendungen gebuchter Banner zählen für die Statistik der Firma.
+  function plus() {
+    if (!state.plus && !Z.plus.length) return null;
+    return el('section', { class: 'zhk-card', id: 'plus' }, el('h3', {}, 'Zählerheld Plus'), state.plus ? el('p', {}, 'Läuft bis ' + state.plus + ' und endet von selbst.') : el('ul', { class: 'zhk-perks' }, Z.perks.map(t => el('li', {}, t))),
+      Z.plus.length > 0 && el('div', { class: 'zhk-buttons' }, Z.plus.map(x => el('a', { class: 'zhk-btn' + (state.plus ? ' zhk-ghost' : ''), href: x.url }, x.name + (state.plus ? ' verlängern, ' : ' für ') + x.price))),
+      el('p', { class: 'zhk-small' }, 'Preise inkl. gesetzlicher Umsatzsteuer. Du zahlst einmal, nichts verlängert sich von selbst.'));
+  }
+  // Einblendungen gebuchter Banner zählen für die Statistik der Firma.
   let counted = 0;
   function offer() {
     const o = state.offer; if (!o) return null;

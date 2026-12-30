@@ -72,7 +72,7 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 
-private class StatsData(val kinds: List<Kind>, val trend: Trend?, val years: List<YearRow>, val place: Place, val shares: List<Share>, val figures: Figures?)
+private class StatsData(val kinds: List<Kind>, val trend: Trend?, val years: List<YearRow>, val place: Place, val shares: List<Share>, val figures: Figures?, val plus: Boolean)
 private class Figures(val kind: Kind, val months: List<MonthValue>, val year: Double?, val home: Place)
 class Share(val meter: Meter, val total: Double?)
 
@@ -89,7 +89,7 @@ fun StatsScreen(onOpen: (Route) -> Unit) {
         val today = LocalDate.now()
         StatsData(kinds, k?.let { Trends.trend(x, it) }, k?.let { Trends.years(x, it) }.orEmpty(), db.place(),
             here.filter { it.kind == k }.map { m -> Share(m, db.days(m, today.minusDays(365), today.minusDays(1)).values.takeIf { it.isNotEmpty() }?.sum()) }.filter { !it.meter.old || it.total != null },
-            k?.let { Figures(it, Stats.months(x, it), Stats.lastYear(x, it), db.place()) })
+            k?.let { Figures(it, Stats.months(x, it), Stats.lastYear(x, it), db.place()) }, Settings(x).plus)
     }
     Page("Statistik") {
         val d = data ?: return@Page
@@ -103,8 +103,10 @@ fun StatsScreen(onOpen: (Route) -> Unit) {
             d.kinds.forEach { k -> FilterChip(k == t.kind, { chosen = k }, { Text(k.title) }, leadingIcon = { Icon(painterResource(k.icon), null, Modifier.size(18.dp), tint = c.of(k)) }) }
         }
         if (f.months.isEmpty()) { Text(if (t.kind == Kind.STROM) "Noch keine Werte. Nach dem ersten Abruf oder der zweiten Ablesung geht es los." else "Noch keine Werte. Nach der zweiten Ablesung geht es los.", color = c.ink2); AdBanner(); return@Page }
-        TrendCard(t, d.place.region) { onOpen(Route.WOHNUNG) }
-        if (d.years.isNotEmpty()) YearsCard(t.kind, d.years)
+        if (d.plus) {
+            TrendCard(t, d.place.region) { onOpen(Route.WOHNUNG) }
+            if (d.years.isNotEmpty()) YearsCard(t.kind, d.years)
+        } else PlusCard("Mit dem Vorjahr vergleichen", "Sieh deine letzten zwölf Monate neben dem Jahr davor und deine Kosten nach Jahren. Bei der Heizung kommt das Wetter dazu.")
         AdBanner()
         Glance(f); Months(f); Comparison(f) { onOpen(Route.WOHNUNG) }
         if (d.shares.size > 1) SharesCard(t.kind, d.shares, "Deine Zähler in den letzten 12 Monaten")

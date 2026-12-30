@@ -55,11 +55,34 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
 
-/** Auslesen in „Nebenkosten“. Ohne Anmeldung führt die Karte zum Konto. [problem] ist die Meldung vom letzten Abgleich. */
+/** Steht dort, wo eine Funktion zu Zählerheld Plus gehört. Kommt jemand vom Bezahlen zurück, fragt die Karte das Konto neu ab und verschwindet dann von selbst. */
+@Composable
+fun PlusCard(title: String, text: String, onAccount: (() -> Unit)? = null) {
+    val ctx = LocalContext.current; val c = LocalPalette.current; val link = LocalUriHandler.current; val scope = rememberCoroutineScope()
+    val on = loaded { Settings(it).account != null } ?: return
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner, on) {
+        // Beim Anhängen wird der laufende Zustand einmal nachgemeldet, das ist noch keine Rückkehr.
+        var back = false
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (on && back && e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) scope.launch { Account.sync(ctx) } }
+        owner.lifecycle.addObserver(o); back = true; onDispose { owner.lifecycle.removeObserver(o) }
+    }
+    CardBox {
+        Text("Zählerheld Plus", color = c.ink2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(title, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text(text, color = c.ink2, fontSize = 14.sp)
+        // Google Play erlaubt keinen Verweis auf den Kauf außerhalb des Stores.
+        if (!BuildConfig.PLAY) Button({ link.openUri(Account.PLUS) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Plus und Preise ansehen") }
+        if (!on && onAccount != null) OutlinedButton(onAccount, Modifier.fillMaxWidth().height(48.dp)) { Text("Zum Konto") }
+        Text(if (on) "Plus gilt für das Konto, mit dem du hier angemeldet bist." else "Plus gehört zu deinem Konto. Melde dich unter „Mehr“ und „Konto“ an, dann wird es hier freigeschaltet.", color = c.ink2, fontSize = 13.sp)
+    }
+}
+
+/** Auslesen in „Nebenkosten“. [problem] ist die Meldung vom letzten Abgleich. */
 @Composable
 fun ReadCard(problem: String?, onAccount: () -> Unit, onFound: (Found) -> Unit) {
     val ctx = LocalContext.current; val c = LocalPalette.current; val scope = rememberCoroutineScope()
-    val (on, credits) = loaded { Settings(it).run { (account != null) to accountCredits } } ?: return
+    val (on, credits, plus) = loaded { Settings(it).run { Triple(account != null, accountCredits, plus) } } ?: return
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files: List<Uri> ->
@@ -70,12 +93,14 @@ fun ReadCard(problem: String?, onAccount: () -> Unit, onFound: (Found) -> Unit) 
             busy = false
         }
     }
+    if (!plus && !(on && credits > 0)) {
+        PlusCard("Abrechnung auslesen lassen", "Zählerheld liest deine Abrechnung aus PDF oder Foto. Von Hand eintragen ist kostenlos.", onAccount)
+        problem?.let { Text(it, color = c.error, fontSize = 14.sp) }
+        return
+    }
     CardBox {
         Text("Abrechnung auslesen lassen", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-        if (!on) {
-            Text("Mit einem Konto liest Zählerheld deine Abrechnung kostenlos aus PDF oder Foto.", color = c.ink2, fontSize = 14.sp)
-            OutlinedButton(onAccount, Modifier.fillMaxWidth().height(48.dp)) { Text("Zum Konto") }
-        } else if (busy) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { CircularProgressIndicator(); Text("Abrechnung wird gelesen …") }
+        if (busy) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { CircularProgressIndicator(); Text("Abrechnung wird gelesen …") }
         else if (credits > 0) {
             Text("Wähle das PDF oder Fotos aller Seiten. Die Datei bleibt auf dem Handy, nur der erkannte Text wird kurz ausgewertet und nicht gespeichert.", color = c.ink2, fontSize = 14.sp)
             OutlinedButton({ pick.launch(arrayOf("application/pdf", "image/*")) }, Modifier.fillMaxWidth().height(48.dp)) { Text("PDF oder Fotos wählen") }
@@ -94,7 +119,7 @@ private fun creditText(n: Int) = if (n == 1) "Noch 1 Auslesung frei" else "Noch 
 @Composable
 fun AdBanner() {
     val c = LocalPalette.current; val link = LocalUriHandler.current
-    // Neu fragen, wenn sich Anmeldung oder HolDir Plus ändern.
+    // Neu fragen, wenn sich Anmeldung oder Zählerheld Plus ändern.
     val ctx = LocalContext.current; val state = loaded { x -> Settings(x).run { (account != null) to accountPlus } } ?: return
     val offer by produceState<Account.Banner?>(null, state) {
         value = Account.offer(ctx)
@@ -132,11 +157,11 @@ fun AccountScreen(onBills: () -> Unit) {
             if (on == true) {
                 Text("Angemeldet als", color = soft, fontSize = 14.sp)
                 Text(mail.orEmpty(), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(creditText(credits), color = soft, fontSize = 14.sp)
-                Settings(ctx).accountPlus.takeIf { it.isNotEmpty() }?.let { Text("HolDir Plus bis $it, ohne Werbung", color = Color.White, fontSize = 14.sp) }
+                if (credits > 0) Text(creditText(credits), color = soft, fontSize = 14.sp)
+                Settings(ctx).run { if (plus) Text("Zählerheld Plus bis $accountPlus", color = Color.White, fontSize = 14.sp) }
             } else {
                 Text("Dein Zählerheld-Konto", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("Lass deine Nebenkostenabrechnung kostenlos auslesen. Mit dem Konto siehst du deine Abrechnungen auch auf der Webseite.", color = soft)
+                Text("Mit dem Konto siehst du deine Nebenkostenabrechnungen auch auf der Webseite. Für Zählerheld Plus brauchst du es auch.", color = soft)
             }
         }
         if (on != true) { AccountForm(); problem?.let { Text(it, color = c.error, fontSize = 14.sp) }; Spacer(Modifier.height(12.dp)); return@Column }
@@ -160,7 +185,10 @@ fun AccountScreen(onBills: () -> Unit) {
 @Composable
 private fun DevicesCard() {
     val ctx = LocalContext.current; val c = LocalPalette.current; val scope = rememberCoroutineScope()
-    val on = loaded { Settings(it).devices } ?: return
+    val (on, plus) = loaded { Settings(it).run { devices to plus } } ?: return
+    // Wer schon abgleicht, behält die Karte, um die Daten im Konto löschen zu können.
+    if (!plus) PlusCard("Zähler auf allen Geräten", "Handy und Tablet zeigen dieselben Zähler, Ablesungen, Wohnungen und Verträge. Zu Plus gehören auch der Vergleich mit dem Vorjahr, das Auslesen der Nebenkosten und die App ohne Werbung.")
+    if (!plus && !on) return
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     var bad by remember { mutableStateOf(false) }

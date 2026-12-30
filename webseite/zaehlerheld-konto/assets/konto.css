@@ -20,3 +20,4 @@
 .zhk .zhk-applink{display:flex;gap:12px;align-items:center;margin-top:24px}.zhk-applink img{border-radius:12px}
 .zhk .zhk-ad{display:grid;gap:8px;justify-items:start}.zhk-ad small{color:var(--soft)}.zhk-ad a{display:block;max-width:100%}.zhk-ad img{display:block;max-width:100%;height:auto;max-height:280px;border-radius:10px}
 .zhk .zhk-ad{flex-direction:column;align-items:flex-start}.zhk .zhk-ad>div{flex:none}.zhk .zhk-ad img{width:auto;max-width:100%;max-height:260px}
+.zhk .zhk-perks{margin:0 0 16px;padding-left:20px}.zhk .zhk-perks li{margin:4px 0}.zhk .zhk-buttons a.zhk-btn{text-decoration:none}

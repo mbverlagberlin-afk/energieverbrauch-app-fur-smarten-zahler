@@ -74,6 +74,7 @@ fun PlaceScreen() {
     var editing by remember { mutableStateOf<Place?>(null) }
     var contract by remember { mutableStateOf<Contract?>(null) }
     val data = loaded { x -> Db.get(x).let { Triple(it.places(), it.place(), it.contracts(it.place().uid)) } }
+    val plus = loaded { Settings(it).plus }
     editing?.let { p -> PlaceForm(p, data?.first?.none { it.uid == p.uid } == true) { editing = null }; return }
     contract?.let { k -> ContractForm(k, data?.third?.none { it.uid == k.uid } == true) { contract = null }; return }
     Page("Wohnung und Verträge") {
@@ -87,10 +88,11 @@ fun PlaceScreen() {
                 IconButton({ editing = now }) { Icon(painterResource(R.drawable.i_edit), "Wohnung bearbeiten", tint = c.ink2) }
             }
             Text(describe(now).ifEmpty { "Trage Personen, Wohnfläche und Bundesland ein. Dann ordnet die Statistik deinen Verbrauch ein und zeigt das Wetter dazu." }, color = c.ink2, fontSize = 14.sp)
-            OutlinedButton({ editing = Place(java.util.UUID.randomUUID().toString(), "") }, Modifier.fillMaxWidth().height(48.dp)) { Text("Weitere Wohnung anlegen") }
+            if (plus == true) OutlinedButton({ editing = Place(java.util.UUID.randomUUID().toString(), "") }, Modifier.fillMaxWidth().height(48.dp)) { Text("Weitere Wohnung anlegen") }
             if (places.size > 1) Text("Zähler, Preise, Verträge und Nebenkosten gehören immer zur gewählten Wohnung. Auch die Widgets zeigen diese Wohnung.", color = c.ink2, fontSize = 13.sp)
         }
-        CardBox {
+        if (plus == false) PlusCard("Weitere Wohnungen und Verträge", "Lege Ferienwohnung oder Garten getrennt an. Trage Miete, Strom und Internet ein und sieh, was jeden Monat abgeht und bis wann du kündigen kannst.")
+        if (plus == true || list.isNotEmpty()) CardBox {
             val sum = list.mapNotNull { it.monthly }
             Row(Modifier.fillMaxWidth()) {
                 Text("Verträge", Modifier.alignByBaseline().weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -114,7 +116,7 @@ fun PlaceScreen() {
                     Icon(painterResource(R.drawable.i_chevron_right), null, Modifier.padding(start = 4.dp).size(20.dp), tint = c.ink2)
                 }
             }
-            Button({ contract = Contract(place = now.uid, branch = Branch.STROM, name = "", monthly = null, number = "", cancelBy = null) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Vertrag hinzufügen") }
+            if (plus == true) Button({ contract = Contract(place = now.uid, branch = Branch.STROM, name = "", monthly = null, number = "", cancelBy = null) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Vertrag hinzufügen") }
         }
     }
 }

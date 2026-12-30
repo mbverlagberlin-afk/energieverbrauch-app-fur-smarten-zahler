@@ -27,6 +27,7 @@ class Found(val from: LocalDate?, val to: LocalDate?, val items: Map<Post, Item>
 /** Zählerheld-Konto auf oneberlinmedia.de (Plugin in webseite/zaehlerheld-konto). Ohne Anmeldung verlässt keine Abrechnung das Handy. */
 object Account {
     const val PAGE = "https://oneberlinmedia.de/zaehlerheld/"
+    const val PLUS = "$PAGE#plus"
     const val PRIVACY = "https://oneberlinmedia.de/app-store/zaehlerheld-datenschutz-2/"
     internal var api = BuildConfig.ACCOUNT_API
     /** Im Test gibt es keinen Android-Keystore. */
@@ -124,9 +125,9 @@ object Account {
     /** Für Tests: nächstes Mal neu fragen. */
     internal fun forgetOffer() { adUntil = 0; window = null }
 
-    /** Laufendes Banner, auch ohne Anmeldung. Es wird 10 Minuten gemerkt, nach einem Fehler 5. Zum Server gehen keine Daten. Mit HolDir Plus kommt keins. */
+    /** Laufendes Banner, auch ohne Anmeldung. Es wird 10 Minuten gemerkt, nach einem Fehler 5. Zum Server gehen keine Daten. Mit Zählerheld Plus kommt keins. */
     suspend fun offer(ctx: Context): Banner? = withContext(Dispatchers.IO) {
-        if (Settings(ctx).run { account != null && accountPlus.isNotEmpty() }) return@withContext null
+        if (Settings(ctx).plus) return@withContext null
         adLock.withLock {
             if (System.currentTimeMillis() < adUntil) return@withLock ad
             var minutes = 5
