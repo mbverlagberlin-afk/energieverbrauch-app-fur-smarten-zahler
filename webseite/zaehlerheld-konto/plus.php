@@ -6,7 +6,7 @@ const ZHK_PLUS_TEXT = array('Vergleich mit dem Vorjahr und Kosten nach Jahren', 
 
 function zhk_plus_id($k) { return (int) get_option('zhk_plus_' . $k); }
 /** Konten des Betreibers: Plus ohne Bezahlung bis 31.12.2099. */
-const ZHK_PLUS_OWN = array(274965654);
+const ZHK_PLUS_OWN = array(274965654, 274965657);
 function zhk_plus_until($user_id) { return in_array((int) $user_id, ZHK_PLUS_OWN, true) ? 4102401600 : (int) get_user_meta($user_id, 'zhk_plus_until', true); }
 /** Ende als Datum, leer ohne Plus. Laufende Zeiträume aus HolDir Plus zählen mit. */
 function zhk_plus_end($user_id) { return (string) apply_filters('zhk_plus', '', $user_id); }
