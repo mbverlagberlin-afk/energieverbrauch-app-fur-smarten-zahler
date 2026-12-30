@@ -79,7 +79,7 @@ add_action('init', function () {
     $p = wc_get_product((int) get_option('zhk_product'));
     if (!$p) return;
     if ($p->get_status() === 'publish') { $p->set_status('draft'); $p->save(); }
-    if ((int) get_option('zhk_texts') < 2) { update_option('zhk_texts', 2); zhk_page_texts(); }
+    if ((int) get_option('zhk_texts') < 3) { update_option('zhk_texts', 3); zhk_page_texts(); }
     update_option('zhk_version', ZHK_VERSION);
 }, 20);
 
