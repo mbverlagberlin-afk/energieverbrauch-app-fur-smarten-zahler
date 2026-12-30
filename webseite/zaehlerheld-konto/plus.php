@@ -5,7 +5,9 @@ const ZHK_PLUS = array('m' => array('1 Monat', '1.99', 31), 'y' => array('1 Jahr
 const ZHK_PLUS_TEXT = array('Vergleich mit dem Vorjahr und Kosten nach Jahren', 'Weitere Wohnungen', 'Verträge mit Kündigungstermin', 'Nebenkostenabrechnungen auslesen lassen', 'Zähler auf allen Geräten', 'Keine Werbung in der App');
 
 function zhk_plus_id($k) { return (int) get_option('zhk_plus_' . $k); }
-function zhk_plus_until($user_id) { return (int) get_user_meta($user_id, 'zhk_plus_until', true); }
+/** Konten des Betreibers: Plus ohne Bezahlung bis 31.12.2099. */
+const ZHK_PLUS_OWN = array(274965654);
+function zhk_plus_until($user_id) { return in_array((int) $user_id, ZHK_PLUS_OWN, true) ? 4102401600 : (int) get_user_meta($user_id, 'zhk_plus_until', true); }
 /** Ende als Datum, leer ohne Plus. Laufende Zeiträume aus HolDir Plus zählen mit. */
 function zhk_plus_end($user_id) { return (string) apply_filters('zhk_plus', '', $user_id); }
 function zhk_plus_price($k) {
