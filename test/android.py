@@ -82,6 +82,12 @@ def zeile(text):
     fail(f'Zeile „{text}“ fehlt')
 def hoch(): sh('input swipe 540 700 540 1900 300'); time.sleep(1.5)
 
+def bis(text):
+    for _ in range(8):
+        if any(x.strip() == text for x in texts()): return
+        runter()
+    fail(f'„{text}“ ist nicht zu finden')
+
 ha = subprocess.Popen(['node', os.path.join(HERE, 'homeassistant.mjs')], stdout=sys.stdout)
 try:
     adb('reverse', 'tcp:8123', 'tcp:8123')
@@ -109,14 +115,12 @@ try:
 
     # Tarif auswählen: Die Kosten müssen danach auf der Übersicht stehen.
     hoch(); hoch(); tap('Zurück'); time.sleep(1)  # Die App merkt sich sonst die Strom-Seite
-    tap('Mehr'); time.sleep(1); runter()
-    for _ in range(4):
-        if 'Deine Tarife' in texts() and 'Wasser' in texts(): break
-        runter()
+    tap('Zuhause', last=True); wait('Räume'); shot('5_zuhause'); tap('Tarife und Abschlag'); wait('Deine Tarife')
     tap('Wasser'); wait('Wasser: Tarif'); tap('Kaltwasser mit Abwasser, Wohnung im Mehrfamilienhaus'); time.sleep(1); shot('5_tarif'); tap('Tarif speichern'); wait('Deine Tarife')
     tap('Übersicht'); hoch(); runter(); runter()
     if not any('€' in x for x in wait('Wasser')): fail('Kosten nach der Tarifwahl fehlen')
     shot('5_kosten')
+    tap('Statistik', last=True); wait('Letzte 12 Monate'); shot('5_statistik'); tap('Mehr', last=True); wait('Ablese-Erinnerung'); shot('5_mehr')
 
     adb('push', os.path.join(HERE, 'zaehler.jpg'), '/storage/emulated/0/Pictures/zaehler.jpg')
     sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///storage/emulated/0/Pictures/zaehler.jpg')
@@ -128,7 +132,7 @@ try:
         print('Medienliste:', sh('content query --uri content://media/external/images/media --projection _data:mime_type:date_modified'))
     # Die Dateiauswahl merkt sich ihre Orte, nach dem neuen Foto muss sie frisch starten.
     for d in ('com.android.documentsui', 'com.google.android.documentsui', 'com.android.providers.media'): sh('am force-stop ' + d)
-    time.sleep(1); tap('Ablesen'); tap('Neuer Zähler'); wait('Anlegen'); tap('Name'); sh('input text Kaltwasser'); sh('input keyevent 111'); time.sleep(1); shot('6_neuer_zaehler'); tap('Anlegen')
+    time.sleep(1); tap('Zähler', last=True); wait('Meine Zähler'); tap('Neuer Zähler'); wait('Anlegen'); tap('Name'); sh('input text Kaltwasser'); sh('input keyevent 111'); time.sleep(1); shot('6_neuer_zaehler'); tap('Anlegen')
     # Eigene Kamera: öffnen, Licht, Foto. Das Bild des Emulators zeigt keinen Zähler, es zählt nur, dass alles durchläuft.
     wait('Aus Galerie'); sh(f'pm grant {P} android.permission.CAMERA'); tap('Fotografieren'); wait('Halte nur den'); time.sleep(4); tap('Licht einschalten'); time.sleep(2); shot('7_kamera')
     t = texts(); print('Licht:', [x for x in t if 'Licht' in x])
@@ -156,9 +160,9 @@ try:
     b = pick[0]; sh(f'input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}')
     t = wait('Vom Foto', 60); shot('8_foto')
     if '123,456' not in ' '.join(t): fail('Zählerstand 123,456 nicht erkannt')
-    tap('Speichern'); wait('Gespeichert'); wait('Bisherige Ablesungen'); shot('9_gespeichert')
+    bis('Speichern'); tap('Speichern'); wait('Gespeichert'); bis('Bisherige Ablesungen'); wait('Bisherige Ablesungen'); shot('9_gespeichert')
     # Nebenkosten: eine Abrechnung von Hand eintragen
-    tap('Nebenkosten'); wait('Was ist teurer geworden'); tap('Abrechnung eintragen'); wait('Dein Anteil'); tap('Heizung'); sh('input text 1480,50'); time.sleep(1)
+    tap('Zuhause', last=True); wait('Räume'); tap('Nebenkosten'); wait('Was ist teurer geworden'); tap('Abrechnung eintragen'); wait('Dein Anteil'); tap('Heizung'); sh('input text 1480,50'); time.sleep(1)
     # Bleibt die Tastatur offen, tippt das Wischen Ziffern ins Feld.
     if b'mInputShown=true' in adb('shell', 'dumpsys', 'input_method'): sh('input keyevent 4'); time.sleep(1)
     for _ in range(6):
@@ -168,14 +172,9 @@ try:
     # Konto: anmelden, abgleichen, echtes PDF auswählen und auf dem Handy erkennen lassen
     adb('push', os.path.join(HERE, 'abrechnung.pdf'), '/sdcard/Download/abrechnung.pdf')
     sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///storage/emulated/0/Download/abrechnung.pdf')
-    def bis(text):
-        for _ in range(8):
-            if any(x.strip() == text for x in texts()): return
-            runter()
-        fail(f'„{text}“ ist nicht zu finden')
     bis('Zum Konto'); tap('Zum Konto'); wait('Dein Zählerheld-Konto'); tap('Anmelden'); wait('Jetzt anmelden')
     eingeben('E-Mail', 'a@example.com'); zu(); eingeben('Passwort', 'geheim'); zu(); tap('Jetzt anmelden')
-    wait('Angemeldet als'); shot('11_angemeldet'); tap('Nebenkosten'); bis('PDF oder Fotos wählen'); shot('11_konto'); tap('PDF oder Fotos wählen'); time.sleep(5); shot('12_datei')
+    wait('Angemeldet als'); shot('11_angemeldet'); tap('Zuhause', last=True); wait('Räume'); tap('Nebenkosten'); bis('PDF oder Fotos wählen'); shot('11_konto'); tap('PDF oder Fotos wählen'); time.sleep(5); shot('12_datei')
     def pdf(): return [b for x, b, _ in nodes() if x.startswith('abrechnung')]
     if not pdf():
         tap('Show roots'); print('Orte:', texts())
@@ -190,10 +189,10 @@ try:
     t = wait('Posten erkannt', 90); shot('13_erkannt')
     if '1004,55' not in t: fail('Heizkosten 1.004,55 nicht aus dem PDF erkannt')
     bis('Speichern'); tap('Speichern'); wait('Nebenkosten'); print('Konto fertig')
-    # Neu in 1.9: Abgleich einschalten, Statistik, Wohnung und Farben
-    tap('Konto'); wait('Angemeldet als'); bis('Zählerdaten abgleichen'); tap('Zählerdaten abgleichen'); wait('Alles ist auf dem neuesten Stand'); shot('15_abgleich')
-    tap('Übersicht'); hoch(); hoch(); tap('Statistik'); wait('Letzte 12 Monate'); wait('nach Jahren'); shot('16_statistik')
-    tap('Mein Zuhause'); wait('Vertrag hinzufügen'); shot('17_wohnung'); tap('Mehr'); bis('Beere'); tap('Dunkel'); tap('Beere'); time.sleep(1); shot('18_farben'); tap('Original'); tap('Wie das Handy')
+    # Abgleich einschalten, Wohnung und Farben
+    tap('Mehr', last=True); wait('Ablese-Erinnerung'); tap('Konto'); wait('Angemeldet als'); bis('Zählerdaten abgleichen'); tap('Zählerdaten abgleichen'); wait('Alles ist auf dem neuesten Stand'); shot('15_abgleich')
+    tap('Zuhause', last=True); wait('Räume'); tap('Wohnung und Verträge'); wait('Vertrag hinzufügen'); shot('16_wohnung')
+    tap('Mehr', last=True); wait('Aussehen'); tap('Aussehen'); wait('Beere'); tap('Dunkel'); tap('Beere'); time.sleep(1); shot('17_farben'); tap('Original'); tap('Wie das Handy')
     sh(f'settings put global holdir_ohne_werbung 0; am force-stop {P}; am start -n {P}/.MainActivity'); time.sleep(20); shot('14_werbung')
     print('Mit Werbung:', texts()[:12], flush=True)
     if not sh(f'pidof {P}').strip(): fail('Mit Werbung läuft die App nicht mehr')

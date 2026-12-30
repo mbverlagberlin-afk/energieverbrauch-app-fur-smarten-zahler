@@ -54,7 +54,11 @@ private val kwh = listOf(MeterUnit("kWh", "kWh", 1.0))
 private val m3 = listOf(MeterUnit("m³", "m³", 1.0))
 
 /** Eine Wohnung oder ein Haus. [HOME] gibt es immer, auf allen Geräten mit derselben Kennung. */
-data class Place(val uid: String, val name: String, val area: Double? = null, val region: String? = null) {
+data class Place(
+    val uid: String, val name: String, val area: Double? = null, val region: String? = null,
+    /** Für den Vergleich mit anderen Haushalten. 0 heißt: nicht angegeben. */
+    val people: Int = 0, val house: Boolean = false, val electricWater: Boolean = false
+) {
     companion object { const val HOME = "haupt" }
 }
 
@@ -63,15 +67,21 @@ data class Meter(
     val id: Long, val kind: Kind, val name: String, val unit: String, val factor: Double,
     val connectionId: Long?, val remoteId: String?, val type: Type = Type.of(kind), val place: String = Place.HOME,
     /** Kennung für den Abgleich zwischen Geräten. */
-    val uid: String = "", val credit: Double = 0.0
+    val uid: String = "", val credit: Double = 0.0,
+    /** Steht auf dem Zähler. */
+    val number: String = "", val room: String? = null,
+    /** Ausgebaut: zählt in der Vergangenheit weiter mit, aber nicht mehr in Prognosen. */
+    val old: Boolean = false
 ) {
     val manual get() = connectionId == null && remoteId == null
-    /** Gehört zu einer Verbindung auf einem anderen Gerät, die Werte kommen über das Konto. */
+    /** Auf diesem Gerät nicht verbunden: Die Werte kommen über das Konto oder aus einer Sicherung. */
     val shared get() = connectionId == null && remoteId != null
 }
 
+data class Room(val uid: String, val place: String, val name: String)
+
 data class Connection(val id: Long, val provider: Provider, val label: String, val secret: String)
-data class CounterReading(val id: Long, val meterId: Long, val ts: Long, val value: Double)
+data class CounterReading(val id: Long, val meterId: Long, val ts: Long, val value: Double, val note: String = "", val sent: Boolean = false)
 
 enum class Period(val title: String) {
     TAG("Tag"), WOCHE("Woche"), MONAT("Monat"), JAHR("Jahr");

@@ -1,13 +1,11 @@
 package de.onemultimedia.oneenergie
 
-import java.time.LocalDate
-import kotlin.math.abs
-import kotlin.math.floor
-import kotlin.math.roundToInt
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,8 +20,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,12 +32,14 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.runtime.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,8 +48,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -59,36 +65,50 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalDate
+import java.time.YearMonth
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.material3.FilterChip
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 
-private class StatsData(val kinds: List<Kind>, val trend: Trend?, val years: List<YearRow>, val place: Place, val meters: List<Share>)
+private class StatsData(val kinds: List<Kind>, val trend: Trend?, val years: List<YearRow>, val place: Place, val shares: List<Share>, val figures: Figures?)
+private class Figures(val kind: Kind, val months: List<MonthValue>, val year: Double?, val home: Place)
 class Share(val meter: Meter, val total: Double?)
 
-/** Statistik: zwölf Monate gegen das Vorjahr, bei Heizung mit Außentemperatur, und die Kosten nach Jahren. */
+private fun show(k: Kind, v: Double) = amount(k, v).let { (n, u) -> "$n $u" }
+
+/** Langer Blick zurück: zwölf Monate gegen das Vorjahr, bei Heizung mit Außentemperatur, Kosten nach Jahren und Einordnung. Der kurze steht in der Übersicht. */
 @Composable
-fun StatsPage(chosen: Kind?, onChoose: (Kind) -> Unit, onPlace: () -> Unit) {
+fun StatsScreen(onOpen: (Route) -> Unit) {
     val c = LocalPalette.current
-    val d = loaded(chosen) { x ->
+    var chosen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Kind?>(null) }
+    val data = loaded(chosen) { x ->
         val db = Db.get(x); val here = db.here(); val kinds = Kind.entries.filter { k -> here.any { it.kind == k && it.type.counts } }
         val k = chosen?.takeIf { it in kinds } ?: kinds.firstOrNull()
         val today = LocalDate.now()
         StatsData(kinds, k?.let { Trends.trend(x, it) }, k?.let { Trends.years(x, it) }.orEmpty(), db.place(),
-            here.filter { it.kind == k }.map { m -> Share(m, db.days(m, today.minusDays(365), today.minusDays(1)).values.takeIf { it.isNotEmpty() }?.sum()) })
-    } ?: return
-    val t = d.trend
-    if (t == null) { CardBox { Text("Noch keine Zähler", fontSize = 18.sp, fontWeight = FontWeight.Bold); Text("Sobald du einen Zähler verbindest oder abliest, siehst du hier den Verlauf über das Jahr und die Kosten nach Jahren.", color = c.ink2) }; return }
-    if (d.kinds.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-        d.kinds.forEach { k -> FilterChip(k == t.kind, { onChoose(k) }, { Text(k.title) }, leadingIcon = { Icon(painterResource(k.icon), null, Modifier.size(18.dp), tint = c.of(k)) }) }
+            here.filter { it.kind == k }.map { m -> Share(m, db.days(m, today.minusDays(365), today.minusDays(1)).values.takeIf { it.isNotEmpty() }?.sum()) }.filter { !it.meter.old || it.total != null },
+            k?.let { Figures(it, Stats.months(x, it), Stats.lastYear(x, it), db.place()) })
     }
-    TrendCard(t, d.place.region, onPlace)
-    if (d.years.isNotEmpty()) YearsCard(t.kind, d.years)
-    if (t.kind == Kind.HEIZUNG) d.place.area?.let { a -> d.meters.filter { it.meter.type.counts }.let { l -> if (l.all { it.total != null }) l.sumOf { it.total!! } else null }?.takeIf { t.now.all { v -> v != null } }?.let { AreaCard(it / a) } }
-    if (d.meters.size > 1) SharesCard(t.kind, d.meters, "Deine Zähler in den letzten 12 Monaten")
+    Page("Statistik") {
+        val d = data ?: return@Page
+        val t = d.trend; val f = d.figures
+        if (t == null || f == null) {
+            Text("Sobald ein Zähler Werte hat, siehst du hier deine Monate und Jahre im Vergleich.", color = c.ink2)
+            Button({ onOpen(Route.ZAEHLER) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Zähler anlegen") }
+            AdBanner(); return@Page
+        }
+        if (d.kinds.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            d.kinds.forEach { k -> FilterChip(k == t.kind, { chosen = k }, { Text(k.title) }, leadingIcon = { Icon(painterResource(k.icon), null, Modifier.size(18.dp), tint = c.of(k)) }) }
+        }
+        if (f.months.isEmpty()) { Text(if (t.kind == Kind.STROM) "Noch keine Werte. Nach dem ersten Abruf oder der zweiten Ablesung geht es los." else "Noch keine Werte. Nach der zweiten Ablesung geht es los.", color = c.ink2); AdBanner(); return@Page }
+        TrendCard(t, d.place.region) { onOpen(Route.WOHNUNG) }
+        if (d.years.isNotEmpty()) YearsCard(t.kind, d.years)
+        AdBanner()
+        Glance(f); Months(f); Comparison(f) { onOpen(Route.WOHNUNG) }
+        if (d.shares.size > 1) SharesCard(t.kind, d.shares, "Deine Zähler in den letzten 12 Monaten")
+    }
 }
 
 private class Curve(val name: String, val values: List<Double?>, val color: Color, val dashed: Boolean)
@@ -204,15 +224,74 @@ private fun YearsCard(kind: Kind, years: List<YearRow>) {
                 Box(Modifier.padding(top = 6.dp).fillMaxWidth(part.toFloat().coerceIn(.02f, 1f)).height(8.dp).clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)).background(c.of(kind)))
             }
         }
-        Text((if (years.any { it.change != null }) "Verglichen werden immer dieselben Tage im Jahr davor. " else "") + (if (euros) "Gerechnet mit deinem eingetragenen Tarif, auch für frühere Jahre, wenn dort kein anderer Preis bekannt ist." else "Trage unter „Mehr“ deinen Preis ein, dann siehst du hier auch die Kosten."), color = c.ink2, fontSize = 13.sp)
+        Text((if (years.any { it.change != null }) "Verglichen werden immer dieselben Tage im Jahr davor. " else "") + (if (euros) "Gerechnet mit deinem eingetragenen Tarif, auch für frühere Jahre, wenn dort kein anderer Preis bekannt ist." else "Trage unter „Zuhause“ deinen Preis ein, dann siehst du hier auch die Kosten."), color = c.ink2, fontSize = 13.sp)
     }
 }
 
-/** Heizung je Quadratmeter macht Wohnungen vergleichbar. */
 @Composable
-private fun AreaCard(v: Double) = CardBox {
-    Text("${num(v, 0)} kWh je m²", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    Text("So viel Heizenergie hast du in den letzten 12 Monaten je Quadratmeter Wohnfläche gebraucht.", color = LocalPalette.current.ink2, fontSize = 14.sp)
+private fun Line(name: String, value: String, note: String? = null) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) { Text(name); note?.let { Text(it, color = LocalPalette.current.ink2, fontSize = 13.sp) } }
+    Text(value, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun Glance(d: Figures) = CardBox {
+    CardTitle("Auf einen Blick")
+    val last = d.months.takeLast(12)
+    Line("Durchschnitt am Tag", show(d.kind, last.sumOf { it.value } / last.sumOf { it.days }), "aus ${last.sumOf { it.days }} Tagen mit Werten")
+    val full = last.filter { it.complete }
+    if (full.size >= 2) {
+        val hi = full.maxBy { it.value / it.days }; val lo = full.minBy { it.value / it.days }
+        Line("Höchster Monat", show(d.kind, hi.value), hi.month.atDay(1).format(de("MMMM yyyy")))
+        Line("Niedrigster Monat", show(d.kind, lo.value), lo.month.atDay(1).format(de("MMMM yyyy")))
+    }
+}
+
+/** Je Jahr eine Zeile, je Monat ein Feld. Verglichen wird der Verbrauch am Tag, damit der Februar nicht bevorzugt ist. */
+@Composable
+private fun Months(d: Figures) {
+    val c = LocalPalette.current; val by = d.months.associateBy { it.month }; val col = c.of(d.kind)
+    val years = d.months.map { it.month.year }.distinct().sortedDescending(); val top = d.months.maxOf { it.value / it.days }.coerceAtLeast(1e-9)
+    var picked by remember(d.kind) { mutableStateOf<YearMonth?>(null) }
+    CardBox {
+        CardTitle("Monate im Vergleich")
+        Text(picked?.let { p -> "${p.atDay(1).format(de("MMMM yyyy"))}: ${show(d.kind, by.getValue(p).run { value / days })} am Tag" } ?: "Je kräftiger ein Feld, desto mehr Verbrauch am Tag. Tippe eins an.", color = c.ink2, fontSize = 13.sp)
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(Modifier.padding(start = 44.dp), Arrangement.spacedBy(3.dp)) { (1..12).forEach { Text(YearMonth.of(2000, it).atDay(1).format(de("MMM")).take(1), Modifier.weight(1f), color = c.ink2, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
+            years.forEach { y ->
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("$y", Modifier.width(41.dp), fontSize = 13.sp)
+                    (1..12).forEach { m ->
+                        val ym = YearMonth.of(y, m); val v = by[ym]
+                        val name = if (v == null) "" else "${ym.atDay(1).format(de("MMMM yyyy"))}, ${show(d.kind, v.value / v.days)} am Tag"
+                        Box(Modifier.weight(1f).height(32.dp).clip(RoundedCornerShape(5.dp)).background(if (v == null) c.track.copy(alpha = .5f) else col.copy(alpha = (.12f + .88f * (v.value / v.days / top)).toFloat()))
+                            .then(if (v == null) Modifier else Modifier.clickable { picked = ym }.semantics { contentDescription = name }))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Comparison(d: Figures, onPlace: () -> Unit) {
+    val c = LocalPalette.current; val h = d.home
+    CardBox {
+        CardTitle("Einordnung")
+        if (d.year == null) { Text("Dafür braucht die App Werte aus fast einem ganzen Jahr.", color = c.ink2, fontSize = 14.sp); return@CardBox }
+        if (h.people > 0) Line("Je Person im Jahr", show(d.kind, d.year / h.people))
+        if ((h.area ?: 0.0) > 0 && d.kind == Kind.HEIZUNG) Line("Je Quadratmeter im Jahr", show(d.kind, d.year / h.area!!))
+        val typical = Typical.year(d.kind, h)
+        if (typical != null) {
+            val pc = ((d.year / typical - 1) * 100).roundToInt()
+            Line("Üblich für deinen Haushalt", "ca. ${num(typical, 0)} ${d.kind.unit}", if (abs(pc) < 5) "Du liegst mit ${show(d.kind, d.year)} etwa gleichauf." else "Du liegst mit ${show(d.kind, d.year)} rund ${abs(pc)} % ${if (pc > 0) "darüber" else "darunter"}.")
+            Text(if (d.kind == Kind.STROM) "Richtwert nach dem Stromspiegel von co2online, ohne elektrisches Warmwasser." else "Richtwert: 122 Liter je Person und Tag (BDEW, 2024).", color = c.ink2, fontSize = 13.sp)
+        }
+        if (h.people <= 0 || (d.kind == Kind.HEIZUNG && (h.area ?: 0.0) <= 0)) {
+            Text("Mit Personen und Wohnfläche kann die App deinen Verbrauch einordnen.", color = c.ink2, fontSize = 14.sp)
+            OutlinedButton(onPlace, Modifier.fillMaxWidth().height(48.dp)) { Text("Angaben ergänzen") }
+        }
+    }
 }
 
 /** Alle Zähler einer Art, auch die, die nicht zur Summe zählen. */

@@ -62,45 +62,26 @@ import java.time.Instant
 import java.time.LocalDate
 
 @Composable
-fun SettingsScreen(onPlace: () -> Unit) {
+fun SettingsScreen() {
     val ctx = LocalContext.current; val c = LocalPalette.current; val scope = rememberCoroutineScope()
     val data = loaded { x -> Db.get(x).let { Triple(it.connections(), it.meters(), it.places()) } }
-    var meter by remember { mutableStateOf<Meter?>(null) }
-    meter?.let { m -> MeterForm(m, data?.third.orEmpty()) { meter = null }; return }
     var connecting by remember { mutableStateOf<Pair<Provider, Long?>?>(null) }
     var deleting by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) scope.launch { message = withContext(Dispatchers.IO) { exportCsv(ctx, uri) } }
-    }
-    var picking by remember { mutableStateOf<Kind?>(null) }
-    picking?.let { k -> TariffPage(k) { picking = null }; return }
     connecting?.let { (p, id) -> ConnectPage(p, id) { connecting = null }; return }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
-        Title("Einstellungen")
+        Title("Smarte Zähler")
         val (connections, meters, places) = data ?: return@Column
         val s = Settings(ctx)
         fun where(m: Meter) = if (places.size > 1) places.firstOrNull { it.uid == m.place }?.let { ", ${it.name}" }.orEmpty() else ""
         CardBox {
-            Row(Modifier.fillMaxWidth().clickable(onClick = onPlace), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.i_home), null, tint = c.ink)
-                Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
-                    Text("Wohnung und Verträge", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text(if (places.size > 1) places.joinToString(", ") { it.name } else "Wohnfläche, Bundesland, Kosten im Monat und Kündigungstermine", color = c.ink2, fontSize = 14.sp)
-                }
-                Icon(painterResource(R.drawable.i_chevron_right), null, tint = c.ink2)
-            }
-        }
-        CardBox {
-            Text("Smarte Zähler", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Verbunden", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            if (connections.isEmpty()) Text("Noch kein Anbieter verbunden.", color = c.ink2, fontSize = 14.sp)
             connections.forEach { con ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(con.provider.title, fontWeight = FontWeight.SemiBold)
                         meters.filter { it.connectionId == con.id }.forEach { m ->
-                            Row(Modifier.fillMaxWidth().clickable { meter = m }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("${m.type.title}: ${m.name}${where(m)}", Modifier.weight(1f), color = c.ink2, fontSize = 14.sp); Icon(painterResource(R.drawable.i_edit), "Zähler bearbeiten", Modifier.size(18.dp), tint = c.ink2)
-                            }
+                            Text("${m.type.title}: ${m.name}${where(m)}", color = c.ink2, fontSize = 14.sp)
                         }
                         val err = s.error(con.id); val last = s.lastSync(con.id)
                         if (err != null) Text(err, color = c.error, fontSize = 14.sp)
@@ -124,35 +105,15 @@ fun SettingsScreen(onPlace: () -> Unit) {
                 }
             }
         }
-        TariffCard(s) { picking = it }
-        if (meters.any { it.kind == Kind.STROM && it.type.counts }) Exchange(s)
-        LookCard(s)
-        val manual = meters.filter { it.manual }
-        if (manual.isNotEmpty()) CardBox {
-            Text("Von Hand abgelesene Zähler", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            manual.forEach { m ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TypeTile(m.type)
-                    Column(Modifier.padding(start = 12.dp).weight(1f)) { Text(m.name); Text("${m.type.title} in ${m.unit}${where(m)}", color = c.ink2, fontSize = 13.sp) }
-                    IconButton({ meter = m }) { Icon(painterResource(R.drawable.i_edit), "Zähler bearbeiten", tint = c.ink2) }
-                    IconButton({ deleting = "„${m.name}“ mit allen Ablesungen löschen?" to { Db.get(ctx).deleteMeter(m.id) } }) { Icon(painterResource(R.drawable.i_delete), "Zähler löschen", tint = c.ink2) }
-                }
-            }
-        }
         val shared = meters.filter { it.shared }
         if (shared.isNotEmpty()) CardBox {
-            Text("Von deinen anderen Geräten", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Hier nicht verbunden", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             shared.forEach { m ->
                 Row(verticalAlignment = Alignment.CenterVertically) { TypeTile(m.type); Column(Modifier.padding(start = 12.dp).weight(1f)) { Text(m.name); Text("${m.type.title}${where(m)}", color = c.ink2, fontSize = 13.sp) } }
             }
-            Text("Diese Zähler sind auf einem anderen Gerät verbunden, ihre Tageswerte kommen über dein Konto. Verbindest du denselben Anbieter auch hier, siehst du zusätzlich Stundenwerte.", color = c.ink2, fontSize = 13.sp)
+            Text("Diese Zähler kommen von einem anderen Gerät oder aus einer Sicherung. Verbinde denselben Anbieter auch hier, dann holt die App neue Werte selbst.", color = c.ink2, fontSize = 13.sp)
         }
-        if (meters.isNotEmpty()) OutlinedButton({ export.launch("Zaehlerheld-${LocalDate.now()}.csv") }, Modifier.fillMaxWidth()) {
-            Icon(painterResource(R.drawable.i_download), null, Modifier.size(20.dp)); Text(" Tageswerte als Tabelle speichern (CSV)")
-        }
-        message?.let { Text(it, color = c.ink2) }
-        UpdateCard()
-        Text("Deine Daten bleiben auf dem Handy und in deiner Android-Sicherung. Nur mit einem Zählerheld-Konto werden deine Nebenkostenabrechnungen mit unserer Webseite abgeglichen, und deine Zählerdaten nur, wenn du das dort einschaltest. Zugangsdaten werden verschlüsselt gespeichert und nur an den jeweiligen Anbieter geschickt.", color = c.ink2, fontSize = 13.sp)
+        Text("Zugangsdaten werden verschlüsselt gespeichert und nur an den jeweiligen Anbieter geschickt.", color = c.ink2, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
     }
     deleting?.let { (q, action) ->
@@ -162,32 +123,8 @@ fun SettingsScreen(onPlace: () -> Unit) {
     }
 }
 
-/** Hell oder dunkel und die Farben für Strom, Heizung und Wasser. Gilt sofort, auch für die Widgets. */
 @Composable
-private fun LookCard(s: Settings) {
-    val ctx = LocalContext.current; val c = LocalPalette.current; val dark = isDark()
-    CardBox {
-        Text("Aussehen", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-        androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            Mode.entries.forEachIndexed { i, m ->
-                SegmentedButton(s.mode == m, { s.mode = m; Sync.refreshWidgets(ctx) }, androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, Mode.entries.size), Modifier.weight(if (m == Mode.HANDY) 1.7f else 1f), icon = {}) { Text(m.title, maxLines = 1) }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-            Colors.entries.forEach { o ->
-                val p = o.palette(dark); val on = s.colors == o; val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
-                Column(Modifier.weight(1f).clip(shape).border(if (on) 2.dp else 1.dp, if (on) c.ink else c.line, shape)
-                    .selectable(on, role = Role.RadioButton) { s.colors = o; Sync.refreshWidgets(ctx) }.padding(vertical = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { listOf(p.hero, p.strom, p.heizung, p.wasser).forEach { Box(Modifier.size(11.dp, 24.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(it)) } }
-                    Text(o.title, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Exchange(s: Settings) {
+fun Exchange(s: Settings) {
     val ctx = LocalContext.current; val c = LocalPalette.current
     val dynamic = s.dynamicSince
     var show by remember { mutableStateOf(s.boerse) }
@@ -200,12 +137,6 @@ private fun Exchange(s: Settings) {
         Text("Preise für Deutschland. Daten: Bundesnetzagentur | SMARD.de (CC BY 4.0), abgerufen über Energy-Charts, ersatzweise aWATTar.", color = c.ink2, fontSize = 13.sp)
     }
 }
-
-@Composable
-internal fun Toggle(text: String, on: Boolean, set: (Boolean) -> Unit) =
-    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = set), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f)); Switch(on, null)
-    }
 
 @Composable
 private fun ConnectPage(p: Provider, existing: Long?, onClose: () -> Unit) {
@@ -281,7 +212,7 @@ private fun ConnectPage(p: Provider, existing: Long?, onClose: () -> Unit) {
     }
 }
 
-private fun exportCsv(ctx: Context, uri: Uri): String = try {
+fun exportCsv(ctx: Context, uri: Uri): String = try {
     val db = Db.get(ctx); val meters = db.meters(); val today = LocalDate.now()
     val per = meters.map { db.days(it, LocalDate.of(2000, 1, 1), today) }
     val out = ctx.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException()
@@ -295,7 +226,7 @@ private fun exportCsv(ctx: Context, uri: Uri): String = try {
     "Tabelle gespeichert."
 } catch (e: java.io.IOException) { "Die Tabelle konnte nicht gespeichert werden." }
 
-/** Auf der Übersicht nur sichtbar, wenn es eine neue Version gibt; in den Einstellungen immer. */
+/** Auf der Übersicht nur sichtbar, wenn es eine neue Version gibt; unter „Mehr“ immer. */
 @Composable
 fun UpdateCard() {
     val ctx = LocalContext.current; val c = LocalPalette.current

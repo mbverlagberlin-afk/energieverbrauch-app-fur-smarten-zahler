@@ -15,8 +15,10 @@ import javax.crypto.spec.GCMParameterSpec
 /** Preise in Euro je Basiseinheit und Euro je Monat. */
 data class Price(val perUnit: Double, val basePerMonth: Double)
 
+enum class Remind(val title: String, val days: Int) { AUS("Aus", 0), WOCHE("Wöchentlich", 7), MONAT("Monatlich", 30), QUARTAL("Alle 3 Monate", 91) }
+
 /** Ohne [forPlace] gelten Preise für die gerade gewählte Wohnung. */
-class Settings(ctx: Context, forPlace: String? = null) {
+class Settings(private val ctx: Context, forPlace: String? = null) {
     private val p = ctx.applicationContext.getSharedPreferences("einstellungen", Context.MODE_PRIVATE)
 
     var mode: Mode
@@ -41,7 +43,7 @@ class Settings(ctx: Context, forPlace: String? = null) {
         get() = p.getString("abgleich_konto", null)
         set(v) = p.edit().putString("abgleich_konto", v).apply()
 
-    private fun priceKeys(k: Kind) = listOf("preis_$k", "grund_$k", "tarif_$k") + if (k == Kind.STROM) listOf("dyn_seit", "dyn_aufschlag", "dyn_grund") else emptyList()
+    private fun priceKeys(k: Kind) = listOf("preis_$k", "grund_$k", "tarif_$k", "abschlag_$k") + if (k == Kind.STROM) listOf("dyn_seit", "dyn_aufschlag", "dyn_grund") else emptyList()
     /** Preise der Wohnung für den Abgleich mit anderen Geräten. */
     fun priceData(k: Kind) = JSONObject().apply { priceKeys(k).forEach { key -> p.getString(key + at, null)?.let { put(key, it) } } }
     fun setPriceData(k: Kind, o: JSONObject?) {
@@ -136,6 +138,34 @@ class Settings(ctx: Context, forPlace: String? = null) {
         get() = p.getInt("konto_guthaben", 0)
         set(v) = p.edit().putInt("konto_guthaben", v).apply()
     fun setAccount(sealed: String?, mail: String?) { p.edit().putString("konto", sealed).putString("konto_mail", mail).remove("konto_guthaben").apply(); Db.changed() }
+
+    /** Der eingetragene Abschlag, sonst der Betrag aus dem Vertrag dieser Wohnung. */
+    fun advance(k: Kind): Double? = ownAdvance(k) ?: Db.get(ctx).contracts(at.removePrefix("@").ifEmpty { Place.HOME })
+        .filter { it.branch == when (k) { Kind.STROM -> Branch.STROM; Kind.HEIZUNG -> Branch.WAERME; Kind.WASSER -> Branch.WASSER } }.mapNotNull { it.monthly }.takeIf { it.isNotEmpty() }?.sum()?.takeIf { it > 0 }
+
+    /** Monatlicher Abschlag in Euro für diese Wohnung, null ohne Angabe. */
+    fun ownAdvance(k: Kind): Double? = p.getString("abschlag_$k$at", null)?.toDoubleOrNull()?.takeIf { it > 0 }
+    fun setAdvance(k: Kind, v: Double?) { p.edit().apply { if (v == null || v <= 0) remove("abschlag_$k$at") else putString("abschlag_$k$at", "$v") }.apply(); Db.changed() }
+
+    var remind: Remind
+        get() = Remind.entries.firstOrNull { it.name == p.getString("erinnerung", null) } ?: Remind.AUS
+        set(v) { p.edit().putString("erinnerung", v.name).remove("erinnert").apply(); Db.changed() }
+    var reminded: Long
+        get() = p.getLong("erinnert", 0)
+        set(v) = p.edit().putLong("erinnert", v).apply()
+
+    /** Was in die Sicherung gehört. Zugangsdaten und Abrufstände bleiben draußen. */
+    private fun saved(key: String) = listOf("preis_", "grund_", "tarif_", "dyn_", "abschlag_").any(key::startsWith) || key in listOf("boerse", "wohnung", "aussehen", "farben")
+    fun export(): org.json.JSONObject = org.json.JSONObject().apply { p.all.filterKeys(::saved).forEach { (k, v) -> put(k, v) } }
+    fun import(o: org.json.JSONObject) {
+        val e = p.edit(); p.all.keys.filter(::saved).forEach { e.remove(it) }
+        for (k in o.keys()) if (saved(k)) when (k.substringBefore('@')) {
+            "boerse" -> e.putBoolean(k, o.getBoolean(k))
+            "dyn_seit" -> e.putString(k, LocalDate.parse(o.getString(k)).toString())
+            else -> e.putString(k, o.getString(k))
+        }
+        e.apply()
+    }
 
     fun lastSync(connectionId: Long) = p.getLong("sync_$connectionId", 0)
     fun error(connectionId: Long): String? = p.getString("fehler_$connectionId", null)

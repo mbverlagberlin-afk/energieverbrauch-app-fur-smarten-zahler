@@ -26,6 +26,16 @@ Solange die App offen ist, fragt sie Leistung und Zählerstand alle 15 Sekunden 
 Laufender Monat: gemessene Tage zählen wie gemessen, die übrigen mit dem Schnitt der letzten 28 Tage (Heizung: jüngste 14 Werte). Unter sieben Werten zeigt sie nichts an.
 Zwölf Monate: mit einem ganzen Jahr an Werten wie im letzten Jahr, sonst nach den letzten zwei Monaten.
 
+Nach einem Zählertausch setzt der einzige aktive Zähler die Reihe der ausgebauten fort.
+
+## Seiten (`MainActivity.kt`)
+`Route` nennt alle Seiten samt übergeordnetem Reiter: Übersicht, Zähler, Statistik, Zuhause (Tarife und Abschlag, Nebenkosten, Aktivitäten, Wohnung und Verträge, Räume) und Mehr (Smarte Zähler, Erinnerung, Sicherung, Konto, Aussehen, Tipps, Hilfe).
+
+- Statistik (`StatsUi.kt`): zwölf Monate mit Vorjahr, Kosten nach Jahren, Monate als Raster nach Verbrauch am Tag, Einordnung mit Richtwerten (`Typical` in `Home.kt`: Stromspiegel von co2online ohne elektrisches Warmwasser, Wasser BDEW 2024).
+- Aktivitäten (`Home.kt`): Zählerstand davor und danach, Kosten ohne Grundpreis, mit dynamischem Tarif nach den Börsenpreisen dieser Zeit.
+- Erinnerung (`Reminder.kt`): nur für Zähler, die von Hand abgelesen werden, tagsüber und höchstens einmal in der Woche.
+- Sicherung (`Backup` in `Home.kt`): eine JSON-Datei ohne Zugangsdaten. Einspielen ersetzt alles außer den Abrechnungen, bei einer beschädigten Datei bleibt alles unverändert. Neu verbundene Zähler finden über ihre Kennung zu den alten Werten zurück (`Db.addMeter`). Der Geräteabgleich ist nach dem Einspielen aus (`Devices.restored`).
+
 ## Tarife (`Tariffs.kt`)
 Preise für Berlin zum Auswählen, mit Stichtagen: Ändert sich ein Preis, kommt ein weiterer `Step` dazu, dann bleiben alte Kosten richtig. `checked` ist der Tag der letzten Prüfung.
 Quellen: GASAG-Preisblatt, BEW-Preisblatt Stadtwärme Klassik Plus, Berliner Wasserbetriebe, Berliner Stadtwerke (auch für den Grundversorger Vattenfall), Tibber, Stromnetz Berlin, Übertragungsnetzbetreiber.
@@ -54,9 +64,9 @@ Symbole `i_*.xml`: Material Icons von Google, Apache-Lizenz 2.0
 
 - `Trend.kt`, `StatsUi.kt`: zwölf volle Monate gegen das Jahr davor, bei Heizung mit der Außentemperatur (`Weather.kt`, Monatsmittel je Bundesland vom Deutschen Wetterdienst), dazu Kosten nach Jahren. Halb gemessene Monate zählen nicht, Jahre werden nur Tag gegen gleichen Tag verglichen.
 - `Type` in `Model.kt`: elf Zählerarten, jede gehört zu Strom, Heizung oder Wasser. `counts = false` (Solar, Gartenwasser) zählt nicht zur Summe, `level = true` (Öl, Pellets) liest einen Vorrat ab, der sinkt.
-- `PlaceUi.kt`, `Contracts.kt`: Zähler, Preise, Verträge und Nebenkosten gehören zu einer Wohnung. App und Widgets zeigen die gewählte.
+- `PlaceUi.kt`, `Contracts.kt`: Zähler, Räume, Preise, Verträge, Aktivitäten und Nebenkosten gehören zu einer Wohnung. App und Widgets zeigen die gewählte.
 - `Colors` und `Mode` in `Theme.kt`: vier Farbreihen, hell und dunkel auf Kontrast und Farbfehlsichtigkeit geprüft.
-- `Devices.kt`: Abgleich zwischen Geräten über das Konto, erst nach Einschalten im Reiter „Konto“. Zugangsdaten der Anbieter und Stundenwerte bleiben auf dem Gerät. Der Server (`zhk_data_sync`) prüft nur Form und Größe.
+- `Devices.kt`: Abgleich zwischen Geräten über das Konto, erst nach Einschalten unter „Mehr“, „Konto“. Zugangsdaten der Anbieter, Stundenwerte und Aktivitäten bleiben auf dem Gerät. Der Server (`zhk_data_sync`) prüft nur Form und Größe.
 
 ## Nebenkosten und Konto (`Bills.kt`, `Account.kt`)
 Betriebskostenabrechnungen werden von Hand eingetragen oder ausgelesen und Jahr für Jahr verglichen: Verbrauch und Preis getrennt, verschiedene Zeiträume umgerechnet. Kennt die App den eigenen Verbrauch, prüft sie die abgerechnete Menge.

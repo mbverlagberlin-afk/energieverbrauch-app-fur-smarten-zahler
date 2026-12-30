@@ -113,7 +113,7 @@ fun AdBanner() {
     }
 }
 
-/** Reiter „Konto“: ohne Anmeldung gleich mit Formular, sonst Guthaben, Abrechnungen und Abmelden. */
+/** Konto unter „Mehr“: ohne Anmeldung gleich mit Formular, sonst Guthaben, Abrechnungen und Abmelden. */
 @Composable
 fun AccountScreen(onBills: () -> Unit) {
     val ctx = LocalContext.current; val c = LocalPalette.current; val scope = rememberCoroutineScope(); val link = LocalUriHandler.current
@@ -171,7 +171,7 @@ private fun DevicesCard() {
         Toggle("Zählerdaten abgleichen", on) { v ->
             if (!busy) { if (v) run("Alles ist auf dem neuesten Stand.") { Account.enableDevices(ctx) } else { Settings(ctx).devices = false; note = null } }
         }
-        Text("Handy und Tablet zeigen dann dieselben Zähler, Ablesungen, Tageswerte, Wohnungen, Verträge und Preise. Dafür liegen sie in deinem Konto auf unserer Webseite. Zugangsdaten zu deinen Anbietern bleiben auf diesem Gerät.", color = c.ink2, fontSize = 14.sp)
+        Text("Handy und Tablet zeigen dann dieselben Zähler, Ablesungen, Tageswerte, Räume, Wohnungen, Verträge und Preise. Dafür liegen sie in deinem Konto auf unserer Webseite. Zugangsdaten zu deinen Anbietern bleiben auf diesem Gerät.", color = c.ink2, fontSize = 14.sp)
         if (busy) Text("Wird abgeglichen …", color = c.ink2, fontSize = 14.sp)
         note?.let { Text(it, color = if (bad) c.error else c.ink2, fontSize = 14.sp) }
         if (on) TextButton({ asking = true }, enabled = !busy) { Text("Zählerdaten im Konto löschen", color = c.error) }

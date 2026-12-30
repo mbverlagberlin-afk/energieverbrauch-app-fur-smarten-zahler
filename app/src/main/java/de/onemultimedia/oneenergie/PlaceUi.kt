@@ -69,17 +69,15 @@ import kotlinx.coroutines.launch
 
 /** Wohnungen mit Fläche und Bundesland, dazu die Verträge der gewählten Wohnung. */
 @Composable
-fun PlaceScreen(onClose: () -> Unit) {
+fun PlaceScreen() {
     val ctx = LocalContext.current; val c = LocalPalette.current
     var editing by remember { mutableStateOf<Place?>(null) }
     var contract by remember { mutableStateOf<Contract?>(null) }
     val data = loaded { x -> Db.get(x).let { Triple(it.places(), it.place(), it.contracts(it.place().uid)) } }
     editing?.let { p -> PlaceForm(p, data?.first?.none { it.uid == p.uid } == true) { editing = null }; return }
     contract?.let { k -> ContractForm(k, data?.third?.none { it.uid == k.uid } == true) { contract = null }; return }
-    androidx.activity.compose.BackHandler(onBack = onClose)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClose) { Icon(painterResource(R.drawable.i_arrow_back), "Zurück") }; Title("Wohnung und Verträge") }
-        val (places, now, list) = data ?: return@Column
+    Page("Wohnung und Verträge") {
+        val (places, now, list) = data ?: return@Page
         if (places.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
             places.forEach { p -> FilterChip(p.uid == now.uid, { Settings(ctx).place = p.uid; Sync.refreshWidgets(ctx) }, { Text(p.name) }, leadingIcon = { Icon(painterResource(R.drawable.i_home), null, Modifier.size(18.dp)) }) }
         }
@@ -88,7 +86,7 @@ fun PlaceScreen(onClose: () -> Unit) {
                 Text(now.name, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 IconButton({ editing = now }) { Icon(painterResource(R.drawable.i_edit), "Wohnung bearbeiten", tint = c.ink2) }
             }
-            Text(listOfNotNull(now.area?.let { "${plain(it)} m²" }, now.region).joinToString(" · ").ifEmpty { "Trage Wohnfläche und Bundesland ein. Dann zeigt die Statistik deinen Verbrauch je Quadratmeter und das Wetter dazu." }, color = c.ink2, fontSize = 14.sp)
+            Text(describe(now).ifEmpty { "Trage Personen, Wohnfläche und Bundesland ein. Dann ordnet die Statistik deinen Verbrauch ein und zeigt das Wetter dazu." }, color = c.ink2, fontSize = 14.sp)
             OutlinedButton({ editing = Place(java.util.UUID.randomUUID().toString(), "") }, Modifier.fillMaxWidth().height(48.dp)) { Text("Weitere Wohnung anlegen") }
             if (places.size > 1) Text("Zähler, Preise, Verträge und Nebenkosten gehören immer zur gewählten Wohnung. Auch die Widgets zeigen diese Wohnung.", color = c.ink2, fontSize = 13.sp)
         }
@@ -118,9 +116,11 @@ fun PlaceScreen(onClose: () -> Unit) {
             }
             Button({ contract = Contract(place = now.uid, branch = Branch.STROM, name = "", monthly = null, number = "", cancelBy = null) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Vertrag hinzufügen") }
         }
-        Spacer(Modifier.height(12.dp))
     }
 }
+
+/** Kurz, was zu einer Wohnung eingetragen ist. */
+internal fun describe(p: Place) = listOfNotNull(if (p.people > 0) (if (p.house) "Haus" else "Wohnung") else null, if (p.people > 0) (if (p.people == 1) "1 Person" else "${p.people} Personen") else null, p.area?.let { "${plain(it)} m²" }, p.region).joinToString(" · ")
 
 /** Fragt nach und führt [action] im Hintergrund aus. */
 @Composable
@@ -136,11 +136,19 @@ private fun PlaceForm(old: Place, new: Boolean, onClose: () -> Unit) {
     var name by remember { mutableStateOf(old.name) }
     var area by remember { mutableStateOf(old.area?.let(::plain) ?: "") }
     var region by remember { mutableStateOf(old.region) }
+    var house by remember { mutableStateOf(old.house) }
+    var people by remember { mutableStateOf(old.people) }
+    var water by remember { mutableStateOf(old.electricWater) }
     var asking by remember { mutableStateOf(false) }
     val size = parseNumber(area)?.takeIf { it > 0 }
     FormPage(if (new) "Neue Wohnung" else "Wohnung", onClose, form = {
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, placeholder = { Text("Ferienwohnung") }, singleLine = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(false to "In einem Mehrfamilienhaus", true to "Eigenes Haus").forEach { (v, t) -> FilterChip(house == v, { house = v }, { Text(t) }) } }
+        Text("Personen", fontWeight = FontWeight.Bold)
+        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { (1..8).forEach { n -> FilterChip(people == n, { people = if (people == n) 0 else n }, { Text("$n") }) } }
         NumberField(area, { area = it }, "Wohnfläche (freiwillig)", "m²", Modifier.fillMaxWidth())
+        Toggle("Warmwasser wird mit Strom gemacht", water) { water = it }
+        Text("Zum Beispiel mit Durchlauferhitzer oder Boiler. Dann ist ein höherer Stromverbrauch normal und die App lässt den Vergleich weg.", color = c.ink2, fontSize = 13.sp)
         Text("Bundesland", fontWeight = FontWeight.Bold)
         Text("Nur für die Außentemperatur in der Statistik.", color = c.ink2, fontSize = 13.sp)
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -150,7 +158,7 @@ private fun PlaceForm(old: Place, new: Boolean, onClose: () -> Unit) {
     }) {
         Button({
             scope.launch(Dispatchers.IO) {
-                Db.get(ctx).putPlace(Place(old.uid, name.trim(), size, region)); if (new) Settings(ctx).place = old.uid
+                Db.get(ctx).putPlace(Place(old.uid, name.trim(), size, region, people, house, water)); if (new) Settings(ctx).place = old.uid
                 if (region != old.region) Weather.retry(ctx)
             }.invokeOnCompletion { if (region != old.region && region != null) Sync.now(ctx); Sync.refreshWidgets(ctx); onClose() }
         }, Modifier.fillMaxWidth().height(48.dp), enabled = name.isNotBlank() && (area.isBlank() || size != null)) { Text("Speichern") }
@@ -187,27 +195,6 @@ private fun ContractForm(old: Contract, new: Boolean, onClose: () -> Unit) {
     }
     if (picking) DayPicker(until ?: LocalDate.now(), { picking = false }, future = true) { until = it; picking = false }
     if (asking) Confirm("Vertrag „${old.name}“ löschen?", { asking = false }) { Db.get(it).deleteContract(old.uid); onClose() }
-}
-
-/** Name, Wohnung und Umrechnung eines Zählers ändern. */
-@Composable
-fun MeterForm(m: Meter, places: List<Place>, onClose: () -> Unit) {
-    val ctx = LocalContext.current; val c = LocalPalette.current; val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf(m.name) }
-    var place by remember { mutableStateOf(m.place) }
-    var factor by remember { mutableStateOf(plain(m.factor)) }
-    var credit by remember { mutableStateOf(if (m.credit > 0) money(m.credit) else "") }
-    val f = parseNumber(factor)?.takeIf { it > 0 }; val ask = asksFactor(m.type, m.unit)
-    FormPage("Zähler", onClose, form = {
-        Row(verticalAlignment = Alignment.CenterVertically) { TypeTile(m.type); Text("${m.type.title}, zeigt ${m.unit}", Modifier.padding(start = 12.dp), color = c.ink2) }
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
-        if (places.size > 1) { Text("Wohnung", fontWeight = FontWeight.Bold); Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { places.forEach { p -> FilterChip(p.uid == place, { place = p.uid }, { Text(p.name) }) } } }
-        if (ask) FactorField(m.type, m.unit, factor) { factor = it }
-        m.type.creditTitle?.let { CreditField(m.type, credit) { v -> credit = v } }
-    }) {
-        Button({ scope.launch(Dispatchers.IO) { Db.get(ctx).updateMeter(m.id, name.trim(), place, if (ask) f!! else m.factor, parseNumber(credit) ?: 0.0); Sync.refreshWidgets(ctx) }.invokeOnCompletion { onClose() } },
-            Modifier.fillMaxWidth().height(48.dp), enabled = name.isNotBlank() && (!ask || f != null) && (credit.isBlank() || parseNumber(credit) != null)) { Text("Speichern") }
-    }
 }
 
 internal fun money(v: Double): String = java.text.DecimalFormat("0.######", java.text.DecimalFormatSymbols(java.util.Locale.GERMANY)).format(v)

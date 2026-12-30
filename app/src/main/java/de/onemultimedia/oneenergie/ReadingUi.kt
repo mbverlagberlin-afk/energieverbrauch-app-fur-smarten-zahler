@@ -5,6 +5,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -62,7 +64,21 @@ fun CardBox(content: @Composable androidx.compose.foundation.layout.ColumnScope.
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(LocalPalette.current.card).border(1.dp, LocalPalette.current.line, RoundedCornerShape(20.dp)).padding(16.dp), Arrangement.spacedBy(12.dp), content = content)
 
 @Composable
-fun Title(t: String) = Text(t, Modifier.padding(vertical = 13.dp), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+fun Title(t: String) {
+    val back = LocalBack.current
+    if (back == null) Heading(t) else Row(verticalAlignment = Alignment.CenterVertically) { IconButton(back) { Icon(painterResource(R.drawable.i_arrow_back), "Zurück") }; Heading(t) }
+}
+
+@Composable
+private fun Heading(t: String) = Text(t, Modifier.padding(vertical = 13.dp), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+
+/** Eine Seite zum Scrollen mit Überschrift. */
+@Composable
+fun Page(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) =
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) { Title(title); content(); Spacer(Modifier.height(12.dp)) }
+
+@Composable
+fun CardTitle(t: String) = Text(t, fontWeight = FontWeight.Bold, fontSize = 18.sp)
 
 /** Eingaben stehen auf einer eigenen Seite. In Dialogfenstern blieb die App beim Tippen in Textfelder stehen. */
 @Composable
@@ -71,7 +87,7 @@ fun FormPage(title: String, onClose: () -> Unit, form: @Composable androidx.comp
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClose) { Icon(painterResource(R.drawable.i_arrow_back), "Zurück") }
-            Title(title)
+            Heading(title)
         }
         CardBox { form(); action() }
     }
@@ -82,34 +98,131 @@ fun NumberField(value: String, onChange: (String) -> Unit, label: String, suffix
     OutlinedTextField(value, onChange, modifier, label = { Text(label) }, suffix = { Text(suffix) }, singleLine = true,
         isError = value.isNotBlank() && parseNumber(value) == null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
 
+/** Alle Zähler als Karten, nach Räumen sortiert. Ein Tipp öffnet den Zähler zum Ablesen. */
 @Composable
 fun ReadingScreen() {
-    val meters = loaded { Db.get(it).here().filter { m -> m.manual } }
+    val data = loaded { x -> val db = Db.get(x); Triple(db.here(), db.rooms(), stands(x, db.here()).associateBy { it.id }) }
     var chosen by rememberSaveable { mutableStateOf<Long?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
     if (adding) { NewMeterPage({ adding = false }) { chosen = it; adding = false }; return }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
-        Title("Zähler ablesen")
-        if (meters == null) return@Column
-        val meter = meters.firstOrNull { it.id == chosen } ?: meters.firstOrNull()
-        if (meter == null) Text("Lege zuerst einen Zähler an, zum Beispiel für Wasser oder Heizung.", color = LocalPalette.current.ink2)
-        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            meters.forEach { m ->
-                FilterChip(m.id == meter?.id, { chosen = m.id }, { Text(m.name) }, leadingIcon = { Icon(painterResource(m.type.icon), null, Modifier.size(18.dp), tint = LocalPalette.current.of(m.kind)) })
-            }
-            OutlinedButton({ adding = true }) { Icon(painterResource(R.drawable.i_add), null, Modifier.size(18.dp)); Text(" Neuer Zähler") }
+    val c = LocalPalette.current
+    val open = data?.first?.firstOrNull { it.id == chosen }
+    if (open != null) { MeterPage(open, data.second, data.third[open.id]) { chosen = null }; return }
+    Page("Meine Zähler") {
+        val (meters, rooms, stands) = data ?: return@Page
+        if (meters.isEmpty()) Text("Lege zuerst einen Zähler an, zum Beispiel für Wasser oder Heizung.", color = c.ink2)
+        val active = meters.filter { !it.old }
+        val groups = rooms.map { r -> r.name to active.filter { it.room == r.uid } } + ("Ohne Raum" to active.filter { m -> rooms.none { it.uid == m.room } }) + ("Ausgebaut" to meters.filter { it.old })
+        val used = groups.filter { it.second.isNotEmpty() }
+        used.forEach { (name, list) ->
+            if (used.size > 1 || name == "Ausgebaut") Text(name, Modifier.padding(top = 4.dp), color = c.ink2, fontWeight = FontWeight.SemiBold)
+            list.forEach { m -> MeterCard(m, stands[m.id]) { chosen = m.id } }
         }
-        if (meter != null) androidx.compose.runtime.key(meter.id) { ReadingForm(meter) }
-        Spacer(Modifier.height(12.dp))
+        OutlinedButton({ adding = true }, Modifier.fillMaxWidth().height(48.dp)) { Icon(painterResource(R.drawable.i_add), null, Modifier.size(18.dp)); Text(" Neuer Zähler") }
     }
 }
 
 @Composable
-private fun ReadingForm(meter: Meter) {
+private fun MeterCard(m: Meter, stand: Stand?, onOpen: () -> Unit) {
+    val c = LocalPalette.current; val shape = RoundedCornerShape(20.dp)
+    Row(Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.5.dp, if (m.old) c.line else c.of(m.kind), shape).clickable(onClick = onOpen).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        TypeTile(m.type)
+        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+            Text(m.name, fontWeight = FontWeight.SemiBold)
+            Text(stand?.let { "${num(it.value, 3)} ${m.unit}" } ?: "Noch kein Stand", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(listOfNotNull(stand?.time, m.number.takeIf { it.isNotEmpty() }?.let { "Nr. $it" }, "automatisch".takeIf { m.connectionId != null }, "hier nicht verbunden".takeIf { m.shared }).joinToString(" · "), color = c.ink2, fontSize = 13.sp)
+        }
+        Icon(painterResource(R.drawable.i_chevron_right), null, tint = c.ink2)
+    }
+}
+
+@Composable
+private fun MeterPage(m: Meter, rooms: List<Room>, stand: Stand?, onClose: () -> Unit) {
+    val c = LocalPalette.current
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var noting by remember { mutableStateOf<CounterReading?>(null) }
+    if (editing) { EditMeterPage(m, { editing = false }) { editing = false; onClose() }; return }
+    noting?.let { r -> NotePage(r, m.unit) { noting = null }; return }
+    androidx.activity.compose.BackHandler(onBack = onClose)
+    androidx.compose.runtime.CompositionLocalProvider(LocalBack provides onClose) {
+        Page(m.name) {
+            CardBox {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TypeTile(m.type)
+                    Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                        Text(listOfNotNull(m.type.title, rooms.firstOrNull { it.uid == m.room }?.name, "ausgebaut".takeIf { m.old }).joinToString(" · "), fontWeight = FontWeight.SemiBold)
+                        Text(if (m.number.isEmpty()) "Keine Zählernummer eingetragen" else "Zählernummer ${m.number}", color = c.ink2, fontSize = 14.sp)
+                    }
+                    IconButton({ editing = true }) { Icon(painterResource(R.drawable.i_edit), "Zähler bearbeiten", tint = c.ink2) }
+                }
+                if (!m.manual) {
+                    stand?.let { StandLines(listOf(it)) }
+                    Text(if (m.shared) "Dieser Zähler ist hier nicht verbunden. Verbinde den Anbieter unter „Mehr“, dann kommen neue Werte." else "Dieser Zähler wird automatisch abgelesen.", color = c.ink2, fontSize = 14.sp)
+                }
+            }
+            ReadingForm(m) { noting = it }
+        }
+    }
+}
+
+/** Alles, was sich an einem Zähler ändern lässt. */
+@Composable
+private fun EditMeterPage(m: Meter, onClose: () -> Unit, onDeleted: () -> Unit) {
+    val ctx = LocalContext.current; val c = LocalPalette.current; val scope = rememberCoroutineScope()
+    val (places, rooms) = loaded { Db.get(it).let { d -> d.places() to d.rooms(true) } } ?: return
+    var name by remember { mutableStateOf(m.name) }
+    var number by remember { mutableStateOf(m.number) }
+    var place by remember { mutableStateOf(m.place) }
+    var room by remember { mutableStateOf(m.room) }
+    var old by remember { mutableStateOf(m.old) }
+    var factor by remember { mutableStateOf(plain(m.factor)) }
+    var credit by remember { mutableStateOf(if (m.credit > 0) money(m.credit) else "") }
+    var deleting by remember { mutableStateOf(false) }
+    val ask = asksFactor(m.type, m.unit); val f = if (ask) parseNumber(factor)?.takeIf { it > 0 } else m.factor
+    val near = rooms.filter { it.place == place }
+    FormPage("Zähler bearbeiten", onClose, form = {
+        Row(verticalAlignment = Alignment.CenterVertically) { TypeTile(m.type); Text("${m.type.title}, zeigt ${m.unit}", Modifier.padding(start = 12.dp), color = c.ink2) }
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+        OutlinedTextField(number, { number = it }, Modifier.fillMaxWidth(), label = { Text("Zählernummer") }, singleLine = true)
+        if (places.size > 1) {
+            Text("Wohnung", fontSize = 14.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) { places.forEach { p -> FilterChip(p.uid == place, { if (place != p.uid) { place = p.uid; room = null } }, { Text(p.name) }) } }
+        }
+        if (near.isEmpty()) Text("Räume legst du unter „Zuhause“ an.", color = c.ink2, fontSize = 14.sp)
+        else {
+            Text("Raum", fontSize = 14.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
+                FilterChip(near.none { it.uid == room }, { room = null }, { Text("Kein Raum") })
+                near.forEach { r -> FilterChip(room == r.uid, { room = r.uid }, { Text(r.name) }) }
+            }
+        }
+        if (ask) FactorField(m.type, m.unit, factor) { factor = it }
+        m.type.creditTitle?.let { CreditField(m.type, credit) { v -> credit = v } }
+        Toggle("Zähler ist ausgebaut", old) { old = it }
+        if (old) Text("Seine Werte bleiben in Verlauf und Statistik. Lege für den neuen Zähler einen eigenen an und trage den Anfangsstand ein.", color = c.ink2, fontSize = 13.sp)
+    }) {
+        Button({
+            scope.launch(Dispatchers.IO) { Db.get(ctx).updateMeter(m.copy(name = name.trim(), number = number.trim(), place = place, room = room, old = old, factor = f!!, credit = parseNumber(credit) ?: 0.0)); Sync.refreshWidgets(ctx) }.invokeOnCompletion { onClose() }
+        }, Modifier.fillMaxWidth().height(48.dp), enabled = name.isNotBlank() && f != null && (credit.isBlank() || parseNumber(credit) != null)) { Text("Änderungen speichern") }
+        if (m.connectionId == null) TextButton({ deleting = true }) { Text("Zähler löschen", color = c.error) }
+        else Text("Löschen kannst du ihn, indem du unter „Mehr“ den Anbieter trennst.", color = c.ink2, fontSize = 13.sp)
+    }
+    if (deleting) Confirm("„${m.name}“ mit allen Werten löschen?" + if (Settings(ctx).devices) " Er verschwindet auch auf deinen anderen Geräten." else "", { deleting = false }) { Db.get(it).deleteMeter(m.id); onDeleted() }
+}
+
+@Composable
+fun Toggle(text: String, on: Boolean, set: (Boolean) -> Unit) =
+    Row(Modifier.fillMaxWidth().toggleable(on, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = set), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f)); androidx.compose.material3.Switch(on, null)
+    }
+
+@Composable
+private fun ReadingForm(meter: Meter, onEdit: (CounterReading) -> Unit) {
     val ctx = LocalContext.current; val c = LocalPalette.current; val scope = rememberCoroutineScope()
     val readings = loaded(meter.id) { Db.get(it).readings(meter.id) } ?: return
     var text by rememberSaveable { mutableStateOf("") }
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    var remark by rememberSaveable { mutableStateOf("") }
     var picking by remember { mutableStateOf(false) }
     var note by rememberSaveable { mutableStateOf<String?>(null) }
     var swapped by rememberSaveable { mutableStateOf(false) }
@@ -146,7 +259,7 @@ private fun ReadingForm(meter: Meter) {
     val level = meter.type.level
     val lower = value != null && before != null && if (level) value > before.value else value < before.value
     val higher = value != null && !level && after != null && value > after.value
-    CardBox {
+    if (meter.manual && !meter.old) CardBox {
         if (!level) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ camera = true }, Modifier.weight(1f)) { Icon(painterResource(R.drawable.i_photo_camera), null, Modifier.size(20.dp)); Text(" Fotografieren") }
             OutlinedButton({ gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Aus Galerie") }
@@ -163,18 +276,23 @@ private fun ReadingForm(meter: Meter) {
             Checkbox(swapped, { swapped = it }); Text(if (level) "Es ist mehr da als beim letzten Mal. Ich habe aufgefüllt." else "Der Stand ist niedriger als davor. Der Zähler wurde getauscht.", fontSize = 14.sp)
         }
         if (higher) Text("Am ${after!!.ts.toDate().format(de("d. MMM"))} war der Stand schon niedriger. Bitte Wert oder Datum prüfen.", color = c.error, fontSize = 14.sp)
+        OutlinedTextField(remark, { remark = it }, Modifier.fillMaxWidth(), label = { Text("Notiz (freiwillig)") }, singleLine = true)
         Button({
-            val v = value ?: return@Button
-            scope.launch(Dispatchers.IO) { Db.get(ctx).addReading(meter.id, free(ts, readings), v); Sync.refreshWidgets(ctx) }
-            text = ""; choices = emptyList(); note = "Gespeichert."; swapped = false
+            val v = value ?: return@Button; val n = remark.trim()
+            scope.launch(Dispatchers.IO) { Db.get(ctx).addReading(meter.id, free(ts, readings), v, n); Sync.refreshWidgets(ctx) }
+            text = ""; remark = ""; choices = emptyList(); note = "Gespeichert."; swapped = false
         }, Modifier.fillMaxWidth(), enabled = value != null && !higher && (!lower || swapped)) { Text("Speichern") }
     }
     if (readings.isNotEmpty()) CardBox {
         Text("Bisherige Ablesungen", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text("Tippe eine an, um eine Notiz einzutragen oder sie als gemeldet zu markieren.", color = c.ink2, fontSize = 13.sp)
         readings.asReversed().take(50).forEachIndexed { i, r ->
             if (i > 0) HorizontalDivider(color = c.line)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(r.ts.toDate().format(de("d. MMM yyyy")), Modifier.weight(1f))
+                Column(Modifier.weight(1f).clickable { onEdit(r) }.padding(vertical = 4.dp)) {
+                    Text(r.ts.toDate().format(de("d. MMM yyyy")))
+                    listOfNotNull(r.note.takeIf { it.isNotEmpty() }, "Gemeldet".takeIf { r.sent }).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), color = c.ink2, fontSize = 13.sp) }
+                }
                 Text("${plain(r.value)} ${meter.unit}", fontWeight = FontWeight.SemiBold)
                 IconButton({ deleting = r }) { Icon(painterResource(R.drawable.i_delete), "Ablesung löschen", tint = c.ink2) }
             }
@@ -191,6 +309,17 @@ private fun ReadingForm(meter: Meter) {
 
 /** Zwei Stände am selben früheren Tag, etwa vor und nach dem Auffüllen, bleiben in der Reihenfolge der Eingabe. */
 private fun free(ts: Long, readings: List<CounterReading>): Long { var t = ts; val used = readings.map { it.ts }.toSet(); while (t in used) t++; return t }
+
+@Composable
+private fun NotePage(r: CounterReading, unit: String, onClose: () -> Unit) {
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    var note by remember { mutableStateOf(r.note) }; var sent by remember { mutableStateOf(r.sent) }
+    FormPage("Ablesung", onClose, form = {
+        Text("${plain(r.value)} $unit am ${r.ts.toDate().format(de("d. MMMM yyyy"))}", fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Notiz") }, singleLine = true)
+        Toggle("An den Versorger gemeldet", sent) { sent = it }
+    }) { Button({ scope.launch(Dispatchers.IO) { Db.get(ctx).updateReading(r.id, note.trim(), sent) }; onClose() }) { Text("Übernehmen") } }
+}
 
 fun plain(v: Double): String = java.text.DecimalFormat("0.###", java.text.DecimalFormatSymbols(java.util.Locale.GERMANY)).format(v)
 

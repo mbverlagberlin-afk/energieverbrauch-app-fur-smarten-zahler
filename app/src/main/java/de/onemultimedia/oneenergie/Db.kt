@@ -88,16 +88,38 @@ class Db private constructor(private val ctx: Context) : SQLiteOpenHelper(ctx, "
         if (any) changed()
     }
 
+    /** Räume der gewählten Wohnung oder mit [all] alle. */
+    fun rooms(all: Boolean = false): List<Room> = readableDatabase.rawQuery("SELECT uid,place,name FROM rooms ORDER BY name COLLATE NOCASE", null).use { c -> buildList { while (c.moveToNext()) add(Room(c.getString(0), c.getString(1), c.getString(2))) } }
+        .let { l -> if (all) l else place().uid.let { now -> l.filter { it.place == now } } }
+    fun putRoom(r: Room) { writableDatabase.replaceOrThrow("rooms", null, ContentValues().apply { put("uid", r.uid); put("place", r.place); put("name", r.name) }); changed() }
+    /** Die Zähler bleiben, nur ohne Raum. */
+    fun deleteRoom(uid: String) {
+        writableDatabase.update("meters", ContentValues().apply { putNull("room") }, "room=?", arrayOf(uid)); writableDatabase.delete("rooms", "uid=?", arrayOf(uid)); changed()
+    }
+
+    /** Neueste zuerst. */
+    fun activities(): List<Activity> = readableDatabase.rawQuery("SELECT id,data FROM activities ORDER BY start DESC, id DESC", null).use { c -> buildList { while (c.moveToNext()) add(Activity.parse(c.getLong(0), c.getString(1))) } }
+    fun putActivity(a: Activity) {
+        val v = ContentValues().apply { put("start", a.start); put("data", a.json().toString()) }
+        if (a.id == 0L) writableDatabase.insertOrThrow("activities", null, v) else writableDatabase.update("activities", v, "id=?", arrayOf("${a.id}"))
+        changed()
+    }
+    fun deleteActivity(id: Long) { writableDatabase.delete("activities", "id=?", arrayOf("$id")); changed() }
+
     // Börsenpreis in Euro je kWh, ohne Aufschläge
     private fun createPrices(db: SQLiteDatabase) = db.execSQL("CREATE TABLE prices(ts INTEGER PRIMARY KEY, secs INTEGER NOT NULL, eur REAL NOT NULL)")
 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) createPrices(db); if (old < 3) createBills(db); if (old < 4) addSync(db); if (old < 5) addPlaces(db) }
 
-    /** Wohnungen, Verträge und Zählerarten. „abgleich“ merkt sich je Eintrag die Fassung, die zuletzt im Konto stand. */
+    /** Wohnungen, Verträge, Räume, Aktivitäten und Zählerarten. „abgleich“ merkt sich je Eintrag die Fassung, die zuletzt im Konto stand. */
     private fun addPlaces(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE places(uid TEXT PRIMARY KEY, name TEXT NOT NULL, area REAL, region TEXT)")
+        db.execSQL("CREATE TABLE places(uid TEXT PRIMARY KEY, name TEXT NOT NULL, area REAL, region TEXT, people INTEGER NOT NULL DEFAULT 0, house INTEGER NOT NULL DEFAULT 0, water INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("INSERT INTO places(uid,name) VALUES(?,?)", arrayOf(Place.HOME, "Mein Zuhause"))
         db.execSQL("CREATE TABLE contracts(uid TEXT PRIMARY KEY, place TEXT NOT NULL, data TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE rooms(uid TEXT PRIMARY KEY, place TEXT NOT NULL, name TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE activities(id INTEGER PRIMARY KEY AUTOINCREMENT, start INTEGER NOT NULL, data TEXT NOT NULL)")
+        db.execSQL("ALTER TABLE meters ADD COLUMN number TEXT NOT NULL DEFAULT ''"); db.execSQL("ALTER TABLE meters ADD COLUMN room TEXT"); db.execSQL("ALTER TABLE meters ADD COLUMN old INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE readings ADD COLUMN note TEXT NOT NULL DEFAULT ''"); db.execSQL("ALTER TABLE readings ADD COLUMN sent INTEGER NOT NULL DEFAULT 0")
         db.execSQL("CREATE TABLE abgleich(uid TEXT PRIMARY KEY, hash TEXT NOT NULL)")
         db.execSQL("ALTER TABLE meters ADD COLUMN type TEXT"); db.execSQL("ALTER TABLE meters ADD COLUMN place TEXT NOT NULL DEFAULT '${Place.HOME}'")
         db.execSQL("ALTER TABLE meters ADD COLUMN uid TEXT NOT NULL DEFAULT ''"); db.execSQL("ALTER TABLE meters ADD COLUMN credit REAL NOT NULL DEFAULT 0")
@@ -114,19 +136,20 @@ class Db private constructor(private val ctx: Context) : SQLiteOpenHelper(ctx, "
     /** Derselbe Zähler beim selben Anbieter hat auf jedem Gerät dieselbe Kennung, so entsteht er beim Abgleich nicht doppelt. */
     private fun remoteUid(provider: String?, remote: String?) = if (provider == null || remote == null) null else java.util.UUID.nameUUIDFromBytes("$provider:$remote".toByteArray()).toString()
 
-    fun places(): List<Place> = readableDatabase.rawQuery("SELECT uid,name,area,region FROM places ORDER BY uid<>'${Place.HOME}', name COLLATE NOCASE", null).use { c ->
-        buildList { while (c.moveToNext()) add(Place(c.getString(0), c.getString(1), if (c.isNull(2)) null else c.getDouble(2), c.getString(3))) }
+    fun places(): List<Place> = readableDatabase.rawQuery("SELECT uid,name,area,region,people,house,water FROM places ORDER BY uid<>'${Place.HOME}', name COLLATE NOCASE", null).use { c ->
+        buildList { while (c.moveToNext()) add(Place(c.getString(0), c.getString(1), if (c.isNull(2)) null else c.getDouble(2), c.getString(3), c.getInt(4), c.getInt(5) != 0, c.getInt(6) != 0)) }
     }
     fun place(): Place = Settings(ctx).place.let { now -> places().let { l -> l.firstOrNull { it.uid == now } ?: l.first() } }
     fun putPlace(p: Place) {
-        writableDatabase.replaceOrThrow("places", null, ContentValues().apply { put("uid", p.uid); put("name", p.name); put("area", p.area); put("region", p.region) }); changed()
+        writableDatabase.replaceOrThrow("places", null, ContentValues().apply { put("uid", p.uid); put("name", p.name); put("area", p.area); put("region", p.region); put("people", p.people); put("house", if (p.house) 1 else 0); put("water", if (p.electricWater) 1 else 0) }); changed()
     }
     /** Mit allem, was dazugehört. Die erste Wohnung bleibt immer. */
     fun deletePlace(uid: String) {
         if (uid == Place.HOME) return
         meters().filter { it.place == uid }.forEach { deleteMeter(it.id) }
         bills().filter { it.place == uid }.forEach { deleteBill(it.id) }
-        writableDatabase.delete("contracts", "place=?", arrayOf(uid)); writableDatabase.delete("places", "uid=?", arrayOf(uid))
+        activities().filter { it.place == uid }.forEach { deleteActivity(it.id) }
+        writableDatabase.delete("rooms", "place=?", arrayOf(uid)); writableDatabase.delete("contracts", "place=?", arrayOf(uid)); writableDatabase.delete("places", "uid=?", arrayOf(uid))
         Kind.entries.forEach { Settings(ctx, uid).setPriceData(it, null) }
         if (Settings(ctx).place == uid) Settings(ctx).place = Place.HOME else changed()
     }
@@ -141,11 +164,11 @@ class Db private constructor(private val ctx: Context) : SQLiteOpenHelper(ctx, "
     fun here(kind: Kind): List<Meter> = here().filter { it.kind == kind && it.type.counts }
     fun here(): List<Meter> { val all = places().map { it.uid }; val now = place().uid; return meters().filter { it.place == now || (now == Place.HOME && it.place !in all) } }
 
-    fun meters(): List<Meter> = readableDatabase.rawQuery("SELECT id,kind,name,unit,factor,connection_id,remote_id,type,place,uid,credit FROM meters ORDER BY id", null).use { c ->
+    fun meters(): List<Meter> = readableDatabase.rawQuery("SELECT id,kind,name,unit,factor,connection_id,remote_id,type,place,uid,credit,number,room,old FROM meters ORDER BY id", null).use { c ->
         buildList {
             while (c.moveToNext()) add(
                 Meter(c.getLong(0), Kind.valueOf(c.getString(1)), c.getString(2), c.getString(3), c.getDouble(4),
-                    if (c.isNull(5)) null else c.getLong(5), c.getString(6), Type.find(c.getString(7)) ?: Type.of(Kind.valueOf(c.getString(1))), c.getString(8), c.getString(9), c.getDouble(10))
+                    if (c.isNull(5)) null else c.getLong(5), c.getString(6), Type.find(c.getString(7)) ?: Type.of(Kind.valueOf(c.getString(1))), c.getString(8), c.getString(9), c.getDouble(10), c.getString(11), c.getString(12), c.getInt(13) != 0)
             )
         }
     }
@@ -157,14 +180,20 @@ class Db private constructor(private val ctx: Context) : SQLiteOpenHelper(ctx, "
             put("kind", kind.name); put("name", name); put("unit", unit); put("factor", factor)
             put("connection_id", connectionId); put("remote_id", remoteId); put("type", type.name); put("credit", credit)
         }
-        // Über das Konto schon da und jetzt auch hier verbunden: Verlauf und Wohnung bleiben.
-        if (old != null && old.connectionId == null) { writableDatabase.update("meters", v, "id=?", arrayOf("${old.id}")); changed(); return old.id }
+        // Über das Konto oder aus einer Sicherung schon da und jetzt auch hier verbunden: Verlauf und alles Eingetragene bleiben.
+        if (old != null && old.connectionId == null && old.kind == kind && old.unit == unit) {
+            writableDatabase.update("meters", ContentValues().apply { put("connection_id", connectionId); put("remote_id", remoteId) }, "id=?", arrayOf("${old.id}")); changed(); return old.id
+        }
         v.put("place", place); v.put("uid", if (same == null || old != null) java.util.UUID.randomUUID().toString() else same)
         return writableDatabase.insertOrThrow("meters", null, v).also { changed() }
     }
 
-    fun updateMeter(id: Long, name: String, place: String, factor: Double, credit: Double) {
-        writableDatabase.update("meters", ContentValues().apply { put("name", name); put("place", place); put("factor", factor); put("credit", credit) }, "id=?", arrayOf("$id")); changed()
+    /** Zieht der Zähler um, bleibt sein Raum in der alten Wohnung. */
+    fun updateMeter(m: Meter) {
+        val room = m.room?.takeIf { r -> rooms(true).any { it.uid == r && it.place == m.place } }
+        writableDatabase.update("meters", ContentValues().apply {
+            put("name", m.name); put("place", m.place); put("factor", m.factor); put("credit", m.credit); put("number", m.number); put("room", room); put("old", if (m.old) 1 else 0)
+        }, "id=?", arrayOf("${m.id}")); changed()
     }
 
     fun deleteMeter(id: Long) { writableDatabase.delete("meters", "id=?", arrayOf("$id")); changed() }
@@ -185,12 +214,16 @@ class Db private constructor(private val ctx: Context) : SQLiteOpenHelper(ctx, "
     fun deleteConnection(id: Long) { writableDatabase.delete("connections", "id=?", arrayOf("$id")); changed() }
 
     fun readings(meterId: Long): List<CounterReading> =
-        readableDatabase.rawQuery("SELECT id,meter_id,ts,value FROM readings WHERE meter_id=? ORDER BY ts", arrayOf("$meterId")).use { c ->
-            buildList { while (c.moveToNext()) add(CounterReading(c.getLong(0), c.getLong(1), c.getLong(2), c.getDouble(3))) }
+        readableDatabase.rawQuery("SELECT id,meter_id,ts,value,note,sent FROM readings WHERE meter_id=? ORDER BY ts", arrayOf("$meterId")).use { c ->
+            buildList { while (c.moveToNext()) add(CounterReading(c.getLong(0), c.getLong(1), c.getLong(2), c.getDouble(3), c.getString(4), c.getInt(5) != 0)) }
         }
 
-    fun addReading(meterId: Long, ts: Long, value: Double) {
-        writableDatabase.insertOrThrow("readings", null, ContentValues().apply { put("meter_id", meterId); put("ts", ts); put("value", value) }); changed()
+    fun addReading(meterId: Long, ts: Long, value: Double, note: String = "", sent: Boolean = false) {
+        writableDatabase.insertOrThrow("readings", null, ContentValues().apply { put("meter_id", meterId); put("ts", ts); put("value", value); put("note", note); put("sent", if (sent) 1 else 0) }); changed()
+    }
+
+    fun updateReading(id: Long, note: String, sent: Boolean) {
+        writableDatabase.update("readings", ContentValues().apply { put("note", note); put("sent", if (sent) 1 else 0) }, "id=?", arrayOf("$id")); changed()
     }
 
     /** Automatisch gelesene Zählerstände: höchstens einer pro Tag, der jüngste gewinnt. */
@@ -215,7 +248,7 @@ class Db private constructor(private val ctx: Context) : SQLiteOpenHelper(ctx, "
         changed()
     }
 
-    private fun usage(meterId: Long, res: String, from: Long, toIncl: Long): Map<Long, Double> =
+    internal fun usage(meterId: Long, res: String, from: Long, toIncl: Long): Map<Long, Double> =
         readableDatabase.rawQuery("SELECT key,value FROM usage WHERE meter_id=? AND res=? AND key BETWEEN ? AND ?", arrayOf("$meterId", res, "$from", "$toIncl")).use { c ->
             buildMap { while (c.moveToNext()) put(c.getLong(0), c.getDouble(1)) }
         }

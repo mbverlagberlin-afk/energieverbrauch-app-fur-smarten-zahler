@@ -19,7 +19,8 @@ class Trend(val kind: Kind, val months: List<YearMonth>, val now: List<Double?>,
 class YearRow(val year: Int, val total: Double, val cost: Double?, val change: Double?, val byCost: Boolean, val note: String?)
 
 object Trends {
-    private fun all(db: Db, meters: List<Meter>, from: LocalDate, to: LocalDate) = meters.map { db.days(it, from, to) }
+    /** Nach einem Zählertausch laufen alter und neuer Zähler als eine Reihe weiter. */
+    private fun all(db: Db, meters: List<Meter>, from: LocalDate, to: LocalDate) = Stats.groups(meters).let { g -> g + meters.filter { m -> g.none { m in it } }.map { listOf(it) } }.map { Stats.days(db, it, from, to) }
 
     fun trend(ctx: Context, kind: Kind, today: LocalDate = LocalDate.now()): Trend? {
         val db = Db.get(ctx); val meters = db.here(kind).ifEmpty { return null }

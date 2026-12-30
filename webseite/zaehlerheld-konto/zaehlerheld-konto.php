@@ -221,7 +221,7 @@ function zhk_data_sync($id, $epoch, $since, $items) {
     if (!is_array($items) || count($items) > 500 || !is_string($epoch) || !is_int($since) || $since < 0) return $bad;
     $now = (int) (microtime(true) * 1000); $clean = array();
     foreach ($items as $i) {
-        if (!is_array($i) || !is_string($i['uid'] ?? null) || !preg_match('/^[ozrtvp]:[A-Za-z0-9:-]{3,90}$/', $i['uid']) || !is_int($i['updated'] ?? null) || $i['updated'] <= 0) return $bad;
+        if (!is_array($i) || !is_string($i['uid'] ?? null) || !preg_match('/^[oazrtvp]:[A-Za-z0-9:-]{3,90}$/', $i['uid']) || !is_int($i['updated'] ?? null) || $i['updated'] <= 0) return $bad;
         $gone = !empty($i['deleted']); $data = $gone ? '' : wp_json_encode($i['data'] ?? null);
         if (!$gone && (!is_array($i['data'] ?? null) || !$i['data'] || strlen($data) > 8000)) return $bad;
         $clean[] = array('uid' => $i['uid'], 'updated' => min($i['updated'], $now), 'deleted' => $gone ? 1 : 0, 'data' => $data);

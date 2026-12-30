@@ -73,7 +73,7 @@ class ScreenTest {
         rule.onNodeWithContentDescription("Diagramm Strom").performScrollTo().performTouchInput { click(androidx.compose.ui.geometry.Offset(width * .02f, height / 2f)) }
         await("0–1 Uhr"); await("ct/kWh, "); rule.onNodeWithText("Verbrauch und Kosten").performScrollTo(); shot("18_tag_auswahl")
         rule.onNodeWithText("Auswahl aufheben").performScrollTo().performClick(); await("Balken antippen")
-        rule.onNodeWithText("Dynamischen Tarif eintragen", substring = true).performScrollTo().performClick(); await("Smarte Zähler")
+        rule.onNodeWithText("Dynamischen Tarif eintragen", substring = true).performScrollTo().performClick(); await("Deine Tarife")
         rule.onNodeWithText("Deine Tarife").performScrollTo(); shot("10_tarife")
         rule.onNode(hasText("Strom") and hasText("Eigener Preis")).performScrollTo().performClick(); await("Strom: Tarif"); shot("12_strom_tarif")
         rule.onNodeWithText("Tibber Smart Dynamic").performScrollTo().performClick(); shot("13_strom_liste")
@@ -108,56 +108,13 @@ class ScreenTest {
         rule.onNodeWithText("Vergleiche den Betrag", substring = true).performScrollTo(); shot("17_prognose")
         rule.onNode(hasText("Strom") and hasClickAction()).performScrollTo().performClick(); await("Balken antippen"); shot("3_strom_monat")
         rule.onNodeWithText("Jahr").performClick(); await("Januar"); shot("4_strom_jahr")
-        rule.onNodeWithText("Ablesen").performClick(); await("Fotografieren"); shot("5_ablesen")
-        rule.onNodeWithText("Kaltwasser").performClick(); await("m³ am")
+        rule.onNodeWithText("Zähler").performClick(); await("Meine Zähler"); await("Kaltwasser"); shot("5_zaehler")
+        rule.onNodeWithText("Kaltwasser").performClick(); await("m³ am"); shot("5_ablesen")
         rule.onNodeWithText("Zählerstand").performTextInput("3")
         await("getauscht"); rule.onNodeWithText("Speichern").assertIsNotEnabled()
         rule.onNodeWithText("Zählerstand").performTextReplacement("9999,5")
         rule.onNodeWithText("Speichern").assertIsEnabled().performClick(); await("9999,5 m³")
         rule.onNodeWithText("Mehr").performClick(); await("Smarte Zähler"); shot("6_einstellungen")
-    }
-
-    /** Temperaturen wie vom Wetterdienst, das Jahr davor etwas kälter. */
-    private fun weather() { val e = ctx.getSharedPreferences("wetter", 0).edit(); val last = java.time.YearMonth.now().minusMonths(1)
-        for (i in 0L..23L) { val m = last.minusMonths(i); e.putString("$m|Brandenburg/Berlin", "%.1f".format(java.util.Locale.US, 10 - 10 * cos((m.monthValue - 1) / 1.91) - if (i > 11) .8 else .0)); e.putString("$m|Deutschland", "1") }
-        e.commit() }
-    private fun longer() { val db = Db.get(ctx); val m = db.meters().first { it.type == Type.GAS }; val first = db.readings(m.id).first(); var v = first.value; var d = first.ts.toDate()
-        repeat(28) { v -= 14 * 1.08 * (3.2 + 2.8 * cos((d.dayOfYear - 15) / 58.0)); d = d.minusDays(14); if (v > 0) db.addReading(m.id, d.atTime(12, 0).atZone(zone).toEpochSecond(), v) } }
-
-    @Test fun statistik() {
-        seed(); longer(); rule.setContent { AppTheme(false) { Root() } }
-        rule.onNodeWithText("Statistik").performClick(); await("Letzte 12 Monate"); await("Kosten nach Jahren"); shot("40_statistik_strom")
-        rule.onNodeWithText("Heizung").performClick(); await("Bundesland wählen"); shot("41_statistik_ohne_ort")
-        Db.get(ctx).putPlace(Place(Place.HOME, "Altbauwohnung", 72.0, "Berlin")); weather(); Db.changed(); await("Außentemperatur, Berlin"); shot("42_statistik_heizung")
-        rule.onNodeWithContentDescription("Diagramm Verlauf Heizung").performScrollTo().performTouchInput { click(androidx.compose.ui.geometry.Offset(width * .6f, height / 2f)) }
-        await("als ein Jahr davor"); shot("43_statistik_auswahl"); rule.onNodeWithText("Auswahl aufheben").performScrollTo().performClick(); await("Monat antippen")
-        await("kWh je m²"); rule.onNodeWithText("kWh je m²", substring = true).performScrollTo(); shot("44_statistik_jahre")
-    }
-
-    @Test fun aussehenUndWohnung() {
-        seed(); longer(); weather(); Db.get(ctx).putPlace(Place(Place.HOME, "Altbauwohnung", 72.0, "Berlin")); rule.setContent { AppTheme { Root() } }
-        rule.onNodeWithText("Mehr").performClick(); await("Aussehen"); rule.onNodeWithText("Aussehen").performScrollTo(); rule.onNodeWithText("Beere").performScrollTo(); shot("50_aussehen")
-        rule.onNodeWithText("Dunkel").performClick(); rule.onNodeWithText("Beere").performClick(); rule.waitUntil(5000) { Settings(ctx).colors == Colors.BEERE && Settings(ctx).mode == Mode.DUNKEL }; shot("51_aussehen_beere_dunkel")
-        rule.onNodeWithText("Übersicht").performClick(); rule.onNodeWithText("Statistik").performClick(); await("Kosten nach Jahren"); rule.onNodeWithText("Heizung").performClick(); await("Außentemperatur, Berlin"); shot("52_statistik_beere_dunkel")
-        for ((o, m, n) in listOf(Triple(Colors.SONNE, Mode.HELL, "53_sonne"), Triple(Colors.MEER, Mode.HELL, "54_meer"), Triple(Colors.MEER, Mode.DUNKEL, "55_meer_dunkel"))) { Settings(ctx).colors = o; Settings(ctx).mode = m; rule.onNodeWithText("Aktuell").performClick(); await("Verbrauch jetzt"); rule.onNodeWithText("Monat").performClick(); await("Vormonat"); shot(n) }
-        Settings(ctx).colors = Colors.ORIGINAL; Settings(ctx).mode = Mode.HELL
-        rule.onNodeWithText("Altbauwohnung").performClick(); await("Vertrag hinzufügen"); rule.onNodeWithText("Vertrag hinzufügen").performScrollTo().performClick(); await("Neuer Vertrag")
-        rule.onNodeWithText("Internet").performScrollTo().performClick(); rule.onNodeWithText("Anbieter").performTextInput("Beispielnetz"); rule.onNodeWithText("Kosten im Monat", substring = true).performTextInput("39,99"); shot("56_vertrag"); rule.onNodeWithText("Speichern").performScrollTo().performClick(); await("39,99 € im Monat")
-        Db.get(ctx).putContract(Contract(place = Place.HOME, branch = Branch.MIETE, name = "Hausverwaltung Muster", monthly = 780.0, number = "4711", cancelBy = null)); Db.get(ctx).putContract(Contract(place = Place.HOME, branch = Branch.STROM, name = "Stadtstrom", monthly = 62.0, number = "", cancelBy = LocalDate.now().plusDays(20)))
-        await("Kündigen bis"); shot("57_wohnung")
-        rule.onNodeWithText("Weitere Wohnung anlegen").performScrollTo().performClick(); await("Neue Wohnung"); rule.onNodeWithText("Name").performTextInput("Gartenlaube"); shot("58_neue_wohnung"); rule.onNodeWithText("Speichern").performScrollTo().performClick(); await("gehören immer zur gewählten")
-        rule.waitUntil(5000) { Db.get(ctx).place().name == "Gartenlaube" }
-        rule.onNodeWithText("Übersicht").performClick(); await("Womit möchtest du anfangen?"); rule.onNodeWithText("Gartenlaube").performClick(); await("Wohnung und Verträge"); rule.onNodeWithText("Altbauwohnung").performClick(); await("Verbrauch jetzt")
-    }
-
-    @Test fun zaehlerarten() {
-        seed(); rule.setContent { AppTheme(false) { Root() } }
-        rule.onNodeWithText("Ablesen").performClick(); await("Neuer Zähler"); rule.onNodeWithText("Neuer Zähler", substring = true).performScrollTo().performClick(); await("Fernwärme"); shot("60_zaehlerarten")
-        rule.onNodeWithText("Öl").performScrollTo().performClick(); await("wie viel im Tank ist"); rule.onNodeWithText("Name").performScrollTo().performTextInput("Heizöltank"); shot("61_oel"); rule.onNodeWithText("Anlegen").performScrollTo().performClick()
-        await("Vorrat"); rule.onNodeWithText("Vorrat").performTextInput("1500"); rule.onNodeWithText("Speichern").performScrollTo().performClick(); await("1500 Liter"); rule.onNodeWithText("Vorrat").performTextInput("2500"); await("Ich habe aufgefüllt"); rule.onNodeWithText("Speichern").assertIsNotEnabled()
-        val db = Db.get(ctx); db.addMeter(Kind.WASSER, "Beet und Rasen", "m³", 1.0, type = Type.GARTEN, credit = 2.2).let { g -> val t = LocalDate.now(); db.putUsage(g, "D", (1L..20L).associate { t.minusDays(it).toEpochDay() to .12 }) }
-        rule.onNodeWithText("Übersicht").performClick(); await("Verbrauch jetzt"); rule.onNodeWithText("Jahr").performClick(); rule.onNode(hasText("Wasser") and hasClickAction()).performScrollTo().performClick(); await("Deine Zähler"); rule.onNodeWithText("Deine Zähler").performScrollTo(); shot("62_anteile")
-        rule.onNodeWithText("Mehr").performClick(); await("Von Hand abgelesene"); rule.onNodeWithText("Beet und Rasen").performScrollTo(); shot("63_zaehlerliste"); rule.onAllNodesWithContentDescription("Zähler bearbeiten").onLast().performScrollTo().performClick(); await("Abwasserpreis"); shot("64_zaehler_bearbeiten")
     }
 
     @Test fun dunkel() {
@@ -189,7 +146,7 @@ class ScreenTest {
 
     @Test fun nebenkosten() {
         seed(); rule.setContent { AppTheme(false) { Root() } }
-        rule.onNodeWithText("Nebenkosten").performClick(); await("Was ist teurer geworden?"); shot("20_nebenkosten_leer")
+        rule.onNodeWithText("Zuhause").performClick(); await("Nebenkosten"); rule.onNodeWithText("Nebenkosten").performClick(); await("Was ist teurer geworden?"); shot("20_nebenkosten_leer")
         rule.onNodeWithText("Abrechnung eintragen").performClick(); await("Dein Anteil")
         rule.onNodeWithText("Speichern").assertIsNotEnabled()
         rule.onAllNodesWithText("Verbrauch")[0].performScrollTo().performClick().performTextInput("12500"); await("Heizung: Bitte auch die Kosten")
@@ -214,7 +171,7 @@ class ScreenTest {
         try {
             rule.setContent { AppTheme(false) { Root() } }
             fun await(t: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty() }
-            rule.onNodeWithText("Nebenkosten").performClick(); await("Zum Konto"); rule.onNodeWithText("Zum Konto").performScrollTo().performClick()
+            rule.onNodeWithText("Zuhause").performClick(); await("Nebenkosten"); rule.onNodeWithText("Nebenkosten").performClick(); await("Zum Konto"); rule.onNodeWithText("Zum Konto").performScrollTo().performClick()
             await("Dein Zählerheld-Konto"); shot("24_konto_aus")
             rule.onNodeWithText("E-Mail").performTextInput("a@example.com"); rule.onNodeWithText("Passwort").performTextInput("geheimes-wort")
             rule.onNodeWithText("Konto anlegen").assertIsNotEnabled(); rule.onNodeWithText("Ich habe die Datenschutz", substring = true).performScrollTo().performClick()
@@ -275,6 +232,96 @@ class ScreenTest {
         } finally { web.shutdown() }
     }
 
+    private fun tap(t: String) { rule.onNodeWithText(t).performScrollTo().performClick() }
+
+    /** Temperaturen wie vom Wetterdienst, das Jahr davor etwas kälter. */
+    private fun weather() { val e = ctx.getSharedPreferences("wetter", 0).edit(); val last = java.time.YearMonth.now().minusMonths(1)
+        for (i in 0L..23L) { val m = last.minusMonths(i); e.putString("$m|Brandenburg/Berlin", "%.1f".format(java.util.Locale.US, 10 - 10 * cos((m.monthValue - 1) / 1.91) - if (i > 11) .8 else .0)); e.putString("$m|Deutschland", "1") }
+        e.commit() }
+    private fun longer() { val db = Db.get(ctx); val m = db.meters().first { it.type == Type.GAS }; val first = db.readings(m.id).first(); var v = first.value; var d = first.ts.toDate()
+        repeat(28) { v -= 14 * 1.08 * (3.2 + 2.8 * cos((d.dayOfYear - 15) / 58.0)); d = d.minusDays(14); if (v > 0) db.addReading(m.id, d.atTime(12, 0).atZone(zone).toEpochSecond(), v) } }
+
+    @Test fun statistik() {
+        seed(); longer(); rule.setContent { AppTheme(false) { Root() } }
+        rule.onNodeWithText("Statistik").performClick(); await("Kosten nach Jahren"); await("Auf einen Blick"); shot("40_statistik_strom"); tap("Angaben ergänzen"); await("Wohnung und Verträge"); rule.onNodeWithContentDescription("Zurück").performClick(); await("Kosten nach Jahren")
+        tap("Heizung"); await("Bundesland wählen"); shot("41_statistik_ohne_ort")
+        Db.get(ctx).putPlace(Place(Place.HOME, "Altbauwohnung", 72.0, "Berlin", 2)); weather(); Db.changed(); await("Außentemperatur, Berlin"); shot("42_statistik_heizung")
+        rule.onNodeWithContentDescription("Diagramm Verlauf Heizung").performScrollTo().performTouchInput { click(androidx.compose.ui.geometry.Offset(width * .6f, height / 2f)) }
+        await("als ein Jahr davor"); shot("43_statistik_auswahl"); rule.onNodeWithText("Auswahl aufheben").performScrollTo().performClick(); await("Monat antippen")
+        await("Je Quadratmeter im Jahr"); rule.onNodeWithText("Je Quadratmeter im Jahr").performScrollTo(); shot("44_statistik_jahre"); rule.onNodeWithText("Strom").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); await("Üblich für deinen Haushalt"); rule.onNodeWithText("Stromspiegel", substring = true).performScrollTo(); shot("45_statistik_einordnung")
+    }
+
+    @Test fun aussehenUndWohnung() {
+        seed(); longer(); weather(); Db.get(ctx).putPlace(Place(Place.HOME, "Altbauwohnung", 72.0, "Berlin")); rule.setContent { AppTheme { Root() } }
+        rule.onNodeWithText("Mehr").performClick(); await("Aussehen"); tap("Aussehen"); await("Beere"); shot("50_aussehen")
+        rule.onNodeWithText("Dunkel").performClick(); rule.onNodeWithText("Beere").performClick(); rule.waitUntil(5000) { Settings(ctx).colors == Colors.BEERE && Settings(ctx).mode == Mode.DUNKEL }; shot("51_aussehen_beere_dunkel")
+        rule.onNodeWithText("Statistik").performClick(); await("Kosten nach Jahren"); tap("Heizung"); await("Außentemperatur, Berlin"); shot("52_statistik_beere_dunkel")
+        for ((o, m, n) in listOf(Triple(Colors.SONNE, Mode.HELL, "53_sonne"), Triple(Colors.MEER, Mode.HELL, "54_meer"), Triple(Colors.MEER, Mode.DUNKEL, "55_meer_dunkel"))) { Settings(ctx).colors = o; Settings(ctx).mode = m; rule.onNodeWithText("Übersicht").performClick(); await("Verbrauch jetzt"); rule.onNodeWithText("Monat").performClick(); await("Vormonat"); shot(n) }
+        Settings(ctx).colors = Colors.ORIGINAL; Settings(ctx).mode = Mode.HELL
+        rule.onNodeWithText("Altbauwohnung").performClick(); await("Vertrag hinzufügen"); rule.onNodeWithText("Vertrag hinzufügen").performScrollTo().performClick(); await("Neuer Vertrag")
+        rule.onNodeWithText("Internet").performScrollTo().performClick(); rule.onNodeWithText("Anbieter").performTextInput("Beispielnetz"); rule.onNodeWithText("Kosten im Monat", substring = true).performTextInput("39,99"); shot("56_vertrag"); rule.onNodeWithText("Speichern").performScrollTo().performClick(); await("39,99 € im Monat")
+        Db.get(ctx).putContract(Contract(place = Place.HOME, branch = Branch.MIETE, name = "Hausverwaltung Muster", monthly = 780.0, number = "4711", cancelBy = null)); Db.get(ctx).putContract(Contract(place = Place.HOME, branch = Branch.STROM, name = "Stadtstrom", monthly = 62.0, number = "", cancelBy = LocalDate.now().plusDays(20)))
+        await("Kündigen bis"); shot("57_wohnung")
+        rule.onNodeWithText("Weitere Wohnung anlegen").performScrollTo().performClick(); await("Neue Wohnung"); rule.onNodeWithText("Name").performTextInput("Gartenlaube"); tap("Eigenes Haus"); tap("3"); shot("58_neue_wohnung"); rule.onNodeWithText("Speichern").performScrollTo().performClick(); await("gehören immer zur gewählten")
+        rule.waitUntil(5000) { Db.get(ctx).place().name == "Gartenlaube" }
+        rule.onNodeWithText("Übersicht").performClick(); await("Womit möchtest du anfangen?"); rule.onNodeWithText("Gartenlaube").performClick(); await("Wohnung und Verträge"); rule.onNodeWithText("Altbauwohnung").performClick(); await("Verbrauch jetzt")
+    }
+
+    @Test fun zaehlerarten() {
+        seed(); rule.setContent { AppTheme(false) { Root() } }
+        rule.onNodeWithText("Zähler").performClick(); await("Neuer Zähler"); rule.onNodeWithText("Neuer Zähler", substring = true).performScrollTo().performClick(); await("Fernwärme"); shot("60_zaehlerarten")
+        rule.onNodeWithText("Öl").performScrollTo().performClick(); await("wie viel im Tank ist"); rule.onNodeWithText("Name").performScrollTo().performTextInput("Heizöltank"); shot("61_oel"); rule.onNodeWithText("Anlegen").performScrollTo().performClick()
+        await("Vorrat"); rule.onNodeWithText("Vorrat").performTextInput("1500"); rule.onNodeWithText("Speichern").performScrollTo().performClick(); await("1500 Liter"); rule.onNodeWithText("Vorrat").performTextInput("2500"); await("Ich habe aufgefüllt"); rule.onNodeWithText("Speichern").assertIsNotEnabled()
+        val db = Db.get(ctx); db.addMeter(Kind.WASSER, "Beet und Rasen", "m³", 1.0, type = Type.GARTEN, credit = 2.2).let { g -> val t = LocalDate.now(); db.putUsage(g, "D", (1L..20L).associate { t.minusDays(it).toEpochDay() to .12 }) }
+        rule.onNodeWithText("Übersicht").performClick(); await("Verbrauch jetzt"); rule.onNodeWithText("Jahr").performClick(); rule.onNode(hasText("Wasser") and hasClickAction()).performScrollTo().performClick(); await("Deine Zähler"); rule.onNodeWithText("Deine Zähler").performScrollTo(); shot("62_anteile")
+        rule.onNodeWithText("Zähler").performClick(); await("Beet und Rasen"); rule.onNodeWithText("Beet und Rasen").performScrollTo(); shot("63_zaehlerliste"); tap("Beet und Rasen"); await("Keine Zählernummer"); rule.onNodeWithContentDescription("Zähler bearbeiten").performClick(); await("Abwasserpreis"); shot("64_zaehler_bearbeiten")
+    }
+
+    @Test fun zuhause() {
+        seed(); rule.setContent { AppTheme(false) { Root() } }
+        rule.onNodeWithText("Zuhause").performClick(); await("Räume"); shot("32_zuhause")
+        tap("Tarife und Abschlag"); await("Dein Abschlag"); tap("Abschlag eintragen"); rule.onAllNodesWithText("Strom").onLast().performClick().performTextInput("10"); tap("Abschlag speichern")
+        await("zu niedrig"); rule.onNodeWithText("Abschlag ändern").performScrollTo(); shot("33_abschlag")
+        rule.onNodeWithContentDescription("Zurück").performScrollTo().performClick(); await("Aktivitäten")
+        tap("Räume"); await("Raum anlegen"); rule.onNodeWithText("Raum anlegen", substring = true).performClick(); tap("Bad"); tap("Kaltwasser"); tap("Raum speichern"); await("1 Zähler")
+        assertEquals(1, Db.get(ctx).meters().count { it.room == Db.get(ctx).rooms().single().uid })
+        rule.onNodeWithContentDescription("Zurück").performClick(); await("Aktivitäten")
+        tap("Wohnung und Verträge"); await("Vertrag hinzufügen"); rule.onNodeWithContentDescription("Wohnung bearbeiten").performClick(); await("Personen"); tap("2"); shot("34_haushalt"); tap("Speichern"); await("2 Personen"); assertEquals(2, Db.get(ctx).place().people)
+        Db.get(ctx).putPlace(Place("0f0f0f0f-0000-4000-8000-000000000001", "Laube")); rule.onNodeWithContentDescription("Zurück").performClick(); await("Laube"); shot("34_zwei_wohnungen"); tap("Laube"); await("Zähler nach Räumen ordnen"); tap("Mein Zuhause"); await("1 Raum")
+        rule.onNodeWithText("Zähler").performClick(); await("Ohne Raum"); shot("35_zaehler_raeume")
+    }
+
+    @Test fun aktivitaet() {
+        seed(); rule.setContent { AppTheme(false) { Root() } }
+        rule.onNodeWithText("Zuhause").performClick(); await("Aktivitäten"); tap("Aktivitäten"); await("Aktivität starten"); tap("Aktivität starten")
+        await("Kaltwasser"); rule.onNodeWithText("Jetzt starten").assertIsNotEnabled()
+        await("18452,731") // smarter Zähler trägt seinen frischen Stand selbst ein
+        rule.onNodeWithText("Duschen").performScrollTo().performClick()
+        rule.onNodeWithText("Kaltwasser").performScrollTo().performClick().performTextInput("600"); shot("36_aktivitaet_start"); tap("Jetzt starten")
+        await("Duschen läuft"); tap("Beenden"); await("Am Anfang: 600 m³")
+        rule.onNodeWithText("Fertig").performScrollTo(); rule.onNodeWithText("Kaltwasser").performScrollTo().performClick().performTextInput("599"); rule.onNodeWithText("Fertig").assertIsNotEnabled()
+        rule.onNodeWithText("Kaltwasser").performTextReplacement("600,05"); tap("Fertig"); await("Verlauf"); await("50 Liter"); await("0,23 €"); shot("37_aktivitaet")
+    }
+
+    @Test fun mehr() {
+        seed(); rule.setContent { AppTheme(false) { Root() } }
+        rule.onNodeWithText("Mehr").performClick(); await("Ablese-Erinnerung"); shot("38_mehr")
+        for ((row, text, name) in listOf(Triple("Daten sichern", "Sicherung speichern", "39_sicherung"), Triple("Aussehen", "Wie das Handy", "50_aussehen_hell"), Triple("Tipps zum Sparen", "Dauerläufer finden", "70_tipps"), Triple("Hilfe", "Neues Handy", "71_hilfe"), Triple("Ablese-Erinnerung", "Monatlich", "72_erinnerung"), Triple("Smarte Zähler", "Anbieter verbinden", "73_smart"))) {
+            tap(row); await(text); shot(name); rule.onNodeWithContentDescription("Zurück").performScrollTo().performClick(); await("Ablese-Erinnerung")
+        }
+        // Von einer Unterseite führt der Reiter selbst zurück
+        tap("Aussehen"); await("Wie das Handy"); tap("Dunkel"); rule.waitUntil(5000) { Settings(ctx).mode == Mode.DUNKEL }; rule.onNodeWithText("Mehr").performClick(); await("Ablese-Erinnerung")
+    }
+
+    @Test fun zaehlerBearbeiten() {
+        seed(); rule.setContent { AppTheme(true) { Root() } }
+        rule.onNodeWithText("Zähler").performClick(); await("Gastherme"); tap("Gastherme"); await("Keine Zählernummer")
+        rule.onAllNodesWithText(LocalDate.now().format(de("d. MMM yyyy")))[0].performScrollTo().performClick(); await("An den Versorger gemeldet"); rule.onNodeWithText("Notiz").performTextInput("Winteranfang"); rule.onNodeWithText("An den Versorger gemeldet").performClick(); rule.onNodeWithText("Übernehmen").performClick(); await("Winteranfang · Gemeldet")
+        rule.onNodeWithContentDescription("Zähler bearbeiten").performScrollTo().performClick(); await("Zähler ist ausgebaut"); rule.onNodeWithText("Zählernummer").performTextInput("4711"); tap("Zähler ist ausgebaut"); shot("47_zaehler_bearbeiten"); tap("Änderungen speichern"); await("Zählernummer 4711")
+        rule.waitUntil(5000) { rule.onAllNodesWithText("Fotografieren").fetchSemanticsNodes().isEmpty() }; shot("46_zaehler_alt")
+        rule.onNodeWithContentDescription("Zurück").performScrollTo().performClick(); await("Ausgebaut")
+    }
+
     @Test fun leer() {
         rule.setContent { AppTheme(false) { Root() } }
         await("Womit"); shot("0_start")
@@ -282,8 +329,8 @@ class ScreenTest {
     }
 
     @Test fun anmelden() {
-        rule.setContent { AppTheme(false) { SettingsScreen {} } }
-        await("Smarte Zähler"); rule.onNodeWithText("Inexogy (Discovergy)").performClick(); await("Inexogy-Portal")
+        rule.setContent { AppTheme(false) { SettingsScreen() } }
+        await("Inexogy (Discovergy)"); rule.onNodeWithText("Inexogy (Discovergy)").performClick(); await("Inexogy-Portal")
         rule.onNodeWithText("Verbinden").assertIsNotEnabled()
         rule.onNodeWithText("E-Mail").performClick().performTextInput("a@b.de"); rule.onNodeWithText("Passwort").performClick().performTextInput("geheim")
         rule.onNodeWithText("Verbinden").assertIsEnabled(); shot("7_verbinden")

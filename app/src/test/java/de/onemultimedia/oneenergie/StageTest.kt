@@ -78,8 +78,9 @@ class StageTest {
 
     @Test fun alteDatenBleibenNachDerUmstellung() {
         val o = db; o.writableDatabase.use { d ->
-            listOf("places", "contracts", "abgleich", "meters").forEach { d.execSQL("DROP TABLE $it") }
+            listOf("places", "contracts", "abgleich", "rooms", "activities", "readings", "meters").forEach { d.execSQL("DROP TABLE $it") }
             d.execSQL("CREATE TABLE meters(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, name TEXT NOT NULL, unit TEXT NOT NULL, factor REAL NOT NULL, connection_id INTEGER REFERENCES connections(id) ON DELETE CASCADE, remote_id TEXT)")
+            d.execSQL("CREATE TABLE readings(id INTEGER PRIMARY KEY AUTOINCREMENT, meter_id INTEGER NOT NULL REFERENCES meters(id) ON DELETE CASCADE, ts INTEGER NOT NULL, value REAL NOT NULL)")
             d.execSQL("INSERT INTO connections VALUES(1,'INEXOGY','x','y')")
             d.execSQL("INSERT INTO meters VALUES(1,'STROM','S','kWh',1,1,'abc'),(2,'HEIZUNG','G','m³',10,null,null),(3,'HEIZUNG','W','MWh',1000,null,null),(4,'WASSER','K','m³',1,null,null),(5,'STROM','S2','kWh',1,1,'abc')")
             d.execSQL("INSERT INTO readings(meter_id,ts,value) VALUES(4,1000,5)"); d.version = 4
@@ -120,15 +121,16 @@ class StageTest {
         val web = Server(); val d = LocalDate.now().minusDays(40)
         // Gerät A: verbundener Stromzähler, Wasser von Hand, zweite Wohnung mit Vertrag und Preis
         val con = db.addConnection(Provider.INEXOGY, "Inexogy", "geheim"); val s = db.addMeter(Kind.STROM, "Strom", "kWh", 1.0, con, "abc"); fill(s, d, LocalDate.now()) { 3.25 }
-        val w = db.addMeter(Kind.WASSER, "Kalt", "m³", 1.0); db.addReading(w, noon(d), 10.0); db.addReading(w, noon(d.plusDays(9)), 12.0)
+        val w = db.addMeter(Kind.WASSER, "Kalt", "m³", 1.0); db.addReading(w, noon(d), 10.0); db.addReading(w, noon(d.plusDays(9)), 12.0, "Einzug", true)
+        db.putRoom(Room("0a0a0a0a-0000-4000-8000-000000000001", Place.HOME, "Bad")); db.updateMeter(db.meters().first { it.id == w }.copy(room = "0a0a0a0a-0000-4000-8000-000000000001", number = "0815"))
         val p = Place("0f0f0f0f-0000-4000-8000-000000000001", "Garten", 12.5, "Hessen"); db.putPlace(p); db.putContract(Contract(place = p.uid, branch = Branch.MIETE, name = "Pacht", monthly = 20.0, number = "", cancelBy = d))
-        Settings(ctx, p.uid).setPrice(Kind.STROM, Price(.31, 9.5)); db.putPlace(Place(Place.HOME, "Altbau", 70.0, "Berlin"))
+        Settings(ctx, p.uid).setPrice(Kind.STROM, Price(.31, 9.5)); db.putPlace(Place(Place.HOME, "Altbau", 70.0, "Berlin", 3, true, true))
         Devices.sync(ctx, web::send); val a = state(); assertTrue(a.size > 8); assertFalse(web.rows.values.any { "geheim" in it.third.toString() })
         val writes = web.rev; Devices.sync(ctx, web::send); assertEquals("ohne Änderung geht nichts hinaus", writes, web.rev)
 
         // Gerät B ist neu und bekommt alles, seine leere Wohnung überschreibt nichts
         device("B"); Devices.sync(ctx, web::send); assertEquals(a, state()); assertEquals(writes, web.rev)
-        assertEquals("Altbau", db.place().name); assertTrue(db.meters().first { it.kind == Kind.STROM }.shared); assertEquals(3.25, db.days(db.meters().first { it.kind == Kind.STROM }, d, d).getValue(d), 0.0); assertEquals(.31, Settings(ctx, p.uid).price(Kind.STROM).perUnit, 0.0)
+        assertEquals(3, db.place().people); db.meters().first { it.kind == Kind.WASSER }.let { m -> assertEquals("0815", m.number); assertEquals("Bad", db.rooms().single { it.uid == m.room }.name); assertEquals("Einzug", db.readings(m.id).last().note) }; assertEquals("Altbau", db.place().name); assertTrue(db.meters().first { it.kind == Kind.STROM }.shared); assertEquals(3.25, db.days(db.meters().first { it.kind == Kind.STROM }, d, d).getValue(d), 0.0); assertEquals(.31, Settings(ctx, p.uid).price(Kind.STROM).perUnit, 0.0)
         // B liest ab, löscht den Vertrag und verbindet denselben Anbieter: kein doppelter Zähler
         val bw = db.meters().first { it.kind == Kind.WASSER }; db.addReading(bw.id, noon(d.plusDays(20)), 15.0); db.deleteReading(db.readings(bw.id).first().id); db.deleteContract(db.contracts().single().uid)
         val c2 = db.addConnection(Provider.INEXOGY, "Inexogy", "x"); db.addMeter(Kind.STROM, "Strom", "kWh", 1.0, c2, "abc"); assertEquals(2, db.meters().size); assertFalse(db.meters().any { it.shared })
