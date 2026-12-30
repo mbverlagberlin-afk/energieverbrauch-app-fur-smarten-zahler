@@ -128,7 +128,7 @@ fun AccountScreen(onBills: () -> Unit) {
         val (who, count) = state ?: return@Column
         val (_, mail, credits) = who
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.hero).padding(20.dp), Arrangement.spacedBy(6.dp)) {
-            val soft = Color(0xFFA9C4BD)
+            val soft = LocalPalette.current.soft
             if (on == true) {
                 Text("Angemeldet als", color = soft, fontSize = 14.sp)
                 Text(mail.orEmpty(), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -147,13 +147,37 @@ fun AccountScreen(onBills: () -> Unit) {
             Button(onBills, Modifier.fillMaxWidth().height(48.dp)) { Text(if (count == 0) "Abrechnung hinzufügen" else "Abrechnungen ansehen") }
             OutlinedButton({ link.openUri(Account.PAGE) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Konto auf der Webseite öffnen") }
         }
+        DevicesCard()
         AdBanner()
         CardBox {
-            Text("Zählerstände und Verbrauch bleiben auf dem Handy. Im Konto liegen nur die Werte deiner Nebenkostenabrechnungen.", color = c.ink2, fontSize = 14.sp)
             Row { TextButton({ scope.launch { Account.logout(ctx) } }) { Text("Abmelden") }; TextButton({ deleting = true }) { Text("Konto löschen", color = c.error) } }
         }
         Spacer(Modifier.height(12.dp))
     }
+}
+
+/** Zählerdaten auf mehreren Geräten. Aus, bis es jemand einschaltet. */
+@Composable
+private fun DevicesCard() {
+    val ctx = LocalContext.current; val c = LocalPalette.current; val scope = rememberCoroutineScope()
+    val on = loaded { Settings(it).devices } ?: return
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var bad by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    fun run(text: String, block: suspend () -> String?) { scope.launch { busy = true; note = null; val e = try { block() } catch (x: ProviderException) { x.message } catch (x: Account.Refused) { x.message }; bad = e != null; note = e ?: text; busy = false } }
+    CardBox {
+        Text("Zähler auf allen Geräten", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Toggle("Zählerdaten abgleichen", on) { v ->
+            if (!busy) { if (v) run("Alles ist auf dem neuesten Stand.") { Account.enableDevices(ctx) } else { Settings(ctx).devices = false; note = null } }
+        }
+        Text("Handy und Tablet zeigen dann dieselben Zähler, Ablesungen, Tageswerte, Wohnungen, Verträge und Preise. Dafür liegen sie in deinem Konto auf unserer Webseite. Zugangsdaten zu deinen Anbietern bleiben auf diesem Gerät.", color = c.ink2, fontSize = 14.sp)
+        if (busy) Text("Wird abgeglichen …", color = c.ink2, fontSize = 14.sp)
+        note?.let { Text(it, color = if (bad) c.error else c.ink2, fontSize = 14.sp) }
+        if (on) TextButton({ asking = true }, enabled = !busy) { Text("Zählerdaten im Konto löschen", color = c.error) }
+    }
+    if (asking) androidx.compose.material3.AlertDialog({ asking = false }, text = { Text("Zählerdaten aus dem Konto löschen? Auf deinen Geräten bleibt alles, der Abgleich wird überall ausgeschaltet.") },
+        confirmButton = { TextButton({ asking = false; run("Die Zählerdaten im Konto sind gelöscht.") { Account.clearDevices(ctx); null } }) { Text("Löschen", color = c.error) } }, dismissButton = { TextButton({ asking = false }) { Text("Abbrechen") } })
 }
 
 @Composable
@@ -197,7 +221,7 @@ fun DeleteAccountPage(onClose: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf<String?>(null) }
     FormPage("Konto löschen", onClose, form = {
-        Text(done ?: "Alle Abrechnungen und offenen Auslesungen im Konto werden endgültig gelöscht. Was auf diesem Handy steht, bleibt hier.")
+        Text(done ?: "Alle Abrechnungen, Zählerdaten und offenen Auslesungen im Konto werden endgültig gelöscht. Was auf diesem Handy steht, bleibt hier.")
         if (done == null) OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Passwort") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
         error?.let { Text(it, color = c.error, fontSize = 14.sp) }
     }) {

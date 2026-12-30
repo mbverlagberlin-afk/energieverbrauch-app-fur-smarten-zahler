@@ -297,7 +297,7 @@ class LogicTest {
     }
     @Test fun alteDatenbankBekommtPreise() {
         val f = ctx.getDatabasePath("energie.db").apply { parentFile!!.mkdirs() }
-        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(f, null).use { it.version = 1 }
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(f, null).use { it.execSQL("CREATE TABLE meters(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, name TEXT NOT NULL, unit TEXT NOT NULL, factor REAL NOT NULL, connection_id INTEGER, remote_id TEXT)"); it.execSQL("CREATE TABLE connections(id INTEGER PRIMARY KEY AUTOINCREMENT, provider TEXT NOT NULL, label TEXT NOT NULL, secret TEXT NOT NULL)"); it.version = 1 }
         db.putPrices(listOf(Slot(0, 900, .1))); assertEquals(.1, db.lastPrice()!!.eur, 1e-9)
     }
 

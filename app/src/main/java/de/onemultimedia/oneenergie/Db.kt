@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import java.time.LocalDate
 
-class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db", null, 4) {
+class Db private constructor(private val ctx: Context) : SQLiteOpenHelper(ctx, "energie.db", null, 5) {
     companion object {
         @Volatile private var instance: Db? = null
         fun get(ctx: Context) = instance ?: synchronized(this) { instance ?: Db(ctx.applicationContext).also { instance = it } }
@@ -34,7 +34,7 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db",
         )
         db.execSQL("CREATE TABLE readings(id INTEGER PRIMARY KEY AUTOINCREMENT, meter_id INTEGER NOT NULL REFERENCES meters(id) ON DELETE CASCADE, ts INTEGER NOT NULL, value REAL NOT NULL)")
         db.execSQL("CREATE INDEX readings_ts ON readings(meter_id, ts)")
-        createPrices(db); createBills(db); addSync(db)
+        createPrices(db); createBills(db); addSync(db); addPlaces(db)
     }
 
     private fun createBills(db: SQLiteDatabase) = db.execSQL("CREATE TABLE bills(id INTEGER PRIMARY KEY AUTOINCREMENT, start INTEGER NOT NULL, data TEXT NOT NULL)")
@@ -91,22 +91,81 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db",
     // Börsenpreis in Euro je kWh, ohne Aufschläge
     private fun createPrices(db: SQLiteDatabase) = db.execSQL("CREATE TABLE prices(ts INTEGER PRIMARY KEY, secs INTEGER NOT NULL, eur REAL NOT NULL)")
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) createPrices(db); if (old < 3) createBills(db); if (old < 4) addSync(db) }
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) createPrices(db); if (old < 3) createBills(db); if (old < 4) addSync(db); if (old < 5) addPlaces(db) }
 
-    fun meters(): List<Meter> = readableDatabase.rawQuery("SELECT id,kind,name,unit,factor,connection_id,remote_id FROM meters ORDER BY id", null).use { c ->
+    /** Wohnungen, Verträge und Zählerarten. „abgleich“ merkt sich je Eintrag die Fassung, die zuletzt im Konto stand. */
+    private fun addPlaces(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE places(uid TEXT PRIMARY KEY, name TEXT NOT NULL, area REAL, region TEXT)")
+        db.execSQL("INSERT INTO places(uid,name) VALUES(?,?)", arrayOf(Place.HOME, "Mein Zuhause"))
+        db.execSQL("CREATE TABLE contracts(uid TEXT PRIMARY KEY, place TEXT NOT NULL, data TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE abgleich(uid TEXT PRIMARY KEY, hash TEXT NOT NULL)")
+        db.execSQL("ALTER TABLE meters ADD COLUMN type TEXT"); db.execSQL("ALTER TABLE meters ADD COLUMN place TEXT NOT NULL DEFAULT '${Place.HOME}'")
+        db.execSQL("ALTER TABLE meters ADD COLUMN uid TEXT NOT NULL DEFAULT ''"); db.execSQL("ALTER TABLE meters ADD COLUMN credit REAL NOT NULL DEFAULT 0")
+        // Gas ist an der Einheit zu erkennen, alles andere bleibt Strom, Wärmezähler und Kaltwasser.
+        db.execSQL("UPDATE meters SET type=CASE WHEN kind='HEIZUNG' AND unit='m³' THEN 'GAS' WHEN kind='WASSER' THEN 'KALTWASSER' ELSE kind END")
+        val rows = db.rawQuery("SELECT m.id,c.provider,m.remote_id FROM meters m LEFT JOIN connections c ON c.id=m.connection_id ORDER BY m.id", null).use { c -> buildList { while (c.moveToNext()) add(Triple(c.getLong(0), c.getString(1), c.getString(2))) } }
+        val used = HashSet<String>()
+        rows.forEach { (id, provider, remote) ->
+            val uid = remoteUid(provider, remote)?.takeIf(used::add) ?: java.util.UUID.randomUUID().toString()
+            db.execSQL("UPDATE meters SET uid=? WHERE id=?", arrayOf<Any>(uid, id))
+        }
+        db.execSQL("CREATE UNIQUE INDEX meters_uid ON meters(uid)")
+    }
+    /** Derselbe Zähler beim selben Anbieter hat auf jedem Gerät dieselbe Kennung, so entsteht er beim Abgleich nicht doppelt. */
+    private fun remoteUid(provider: String?, remote: String?) = if (provider == null || remote == null) null else java.util.UUID.nameUUIDFromBytes("$provider:$remote".toByteArray()).toString()
+
+    fun places(): List<Place> = readableDatabase.rawQuery("SELECT uid,name,area,region FROM places ORDER BY uid<>'${Place.HOME}', name COLLATE NOCASE", null).use { c ->
+        buildList { while (c.moveToNext()) add(Place(c.getString(0), c.getString(1), if (c.isNull(2)) null else c.getDouble(2), c.getString(3))) }
+    }
+    fun place(): Place = Settings(ctx).place.let { now -> places().let { l -> l.firstOrNull { it.uid == now } ?: l.first() } }
+    fun putPlace(p: Place) {
+        writableDatabase.replaceOrThrow("places", null, ContentValues().apply { put("uid", p.uid); put("name", p.name); put("area", p.area); put("region", p.region) }); changed()
+    }
+    /** Mit allem, was dazugehört. Die erste Wohnung bleibt immer. */
+    fun deletePlace(uid: String) {
+        if (uid == Place.HOME) return
+        meters().filter { it.place == uid }.forEach { deleteMeter(it.id) }
+        bills().filter { it.place == uid }.forEach { deleteBill(it.id) }
+        writableDatabase.delete("contracts", "place=?", arrayOf(uid)); writableDatabase.delete("places", "uid=?", arrayOf(uid))
+        Kind.entries.forEach { Settings(ctx, uid).setPriceData(it, null) }
+        if (Settings(ctx).place == uid) Settings(ctx).place = Place.HOME else changed()
+    }
+
+    fun contracts(place: String? = null): List<Contract> = readableDatabase.rawQuery("SELECT uid,place,data FROM contracts", null).use { c ->
+        buildList { while (c.moveToNext()) add(Contract.parse(c.getString(0), c.getString(1), org.json.JSONObject(c.getString(2)))) }
+    }.filter { place == null || it.place == place }.sortedWith(compareBy({ it.sort }, { it.name.lowercase() }))
+    fun putContract(k: Contract) { writableDatabase.replaceOrThrow("contracts", null, ContentValues().apply { put("uid", k.uid); put("place", k.place); put("data", k.data().toString()) }); changed() }
+    fun deleteContract(uid: String) { writableDatabase.delete("contracts", "uid=?", arrayOf(uid)); changed() }
+
+    /** Zähler der gewählten Wohnung, die zum Verbrauch dieser Art zählen. */
+    fun here(kind: Kind): List<Meter> = here().filter { it.kind == kind && it.type.counts }
+    fun here(): List<Meter> { val all = places().map { it.uid }; val now = place().uid; return meters().filter { it.place == now || (now == Place.HOME && it.place !in all) } }
+
+    fun meters(): List<Meter> = readableDatabase.rawQuery("SELECT id,kind,name,unit,factor,connection_id,remote_id,type,place,uid,credit FROM meters ORDER BY id", null).use { c ->
         buildList {
             while (c.moveToNext()) add(
                 Meter(c.getLong(0), Kind.valueOf(c.getString(1)), c.getString(2), c.getString(3), c.getDouble(4),
-                    if (c.isNull(5)) null else c.getLong(5), c.getString(6))
+                    if (c.isNull(5)) null else c.getLong(5), c.getString(6), Type.find(c.getString(7)) ?: Type.of(Kind.valueOf(c.getString(1))), c.getString(8), c.getString(9), c.getDouble(10))
             )
         }
     }
 
-    fun addMeter(kind: Kind, name: String, unit: String, factor: Double, connectionId: Long? = null, remoteId: String? = null): Long =
-        writableDatabase.insertOrThrow("meters", null, ContentValues().apply {
+    fun addMeter(kind: Kind, name: String, unit: String, factor: Double, connectionId: Long? = null, remoteId: String? = null, type: Type = if (kind == Kind.HEIZUNG && unit == "m³") Type.GAS else Type.of(kind), credit: Double = 0.0, uid: String? = null, place: String = place().uid): Long {
+        val same = uid ?: remoteUid(connections().firstOrNull { it.id == connectionId }?.provider?.name, remoteId)
+        val old = meters().firstOrNull { it.uid == same }
+        val v = ContentValues().apply {
             put("kind", kind.name); put("name", name); put("unit", unit); put("factor", factor)
-            put("connection_id", connectionId); put("remote_id", remoteId)
-        }).also { changed() }
+            put("connection_id", connectionId); put("remote_id", remoteId); put("type", type.name); put("credit", credit)
+        }
+        // Über das Konto schon da und jetzt auch hier verbunden: Verlauf und Wohnung bleiben.
+        if (old != null && old.connectionId == null) { writableDatabase.update("meters", v, "id=?", arrayOf("${old.id}")); changed(); return old.id }
+        v.put("place", place); v.put("uid", if (same == null || old != null) java.util.UUID.randomUUID().toString() else same)
+        return writableDatabase.insertOrThrow("meters", null, v).also { changed() }
+    }
+
+    fun updateMeter(id: Long, name: String, place: String, factor: Double, credit: Double) {
+        writableDatabase.update("meters", ContentValues().apply { put("name", name); put("place", place); put("factor", factor); put("credit", credit) }, "id=?", arrayOf("$id")); changed()
+    }
 
     fun deleteMeter(id: Long) { writableDatabase.delete("meters", "id=?", arrayOf("$id")); changed() }
 
@@ -193,7 +252,7 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db",
     /** Tagesverbrauch in Basiseinheit: vom Anbieter oder aus Zählerständen gemittelt. */
     fun days(m: Meter, from: LocalDate, to: LocalDate): Map<LocalDate, Double> {
         val out = HashMap<LocalDate, Double>()
-        for ((d, v) in spreadDays(readings(m.id).map { it.ts to it.value })) if (d in from..to) out[d] = v * m.factor
+        for ((d, v) in spreadDays(readings(m.id).map { it.ts to if (m.type.level) -it.value else it.value })) if (d in from..to) out[d] = v * m.factor
         for ((k, v) in usage(m.id, "D", from.toEpochDay(), to.toEpochDay())) out[LocalDate.ofEpochDay(k)] = v
         return out
     }

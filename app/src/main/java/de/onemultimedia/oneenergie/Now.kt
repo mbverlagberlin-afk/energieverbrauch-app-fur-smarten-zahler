@@ -102,7 +102,7 @@ object NowCalc {
 
     fun load(ctx: Context, now: LocalDateTime = LocalDateTime.now()): Now? {
         val db = Db.get(ctx); val s = Settings(ctx)
-        val meters = db.meters().filter { it.kind == Kind.STROM }
+        val meters = db.here(Kind.STROM)
         if (meters.isEmpty()) return null
         val today = now.toLocalDate(); val sec = now.atZone(zone).toEpochSecond()
         val dynamic = s.isDynamic(today)

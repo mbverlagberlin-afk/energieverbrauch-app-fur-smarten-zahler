@@ -117,6 +117,49 @@ class ScreenTest {
         rule.onNodeWithText("Mehr").performClick(); await("Smarte Zähler"); shot("6_einstellungen")
     }
 
+    /** Temperaturen wie vom Wetterdienst, das Jahr davor etwas kälter. */
+    private fun weather() { val e = ctx.getSharedPreferences("wetter", 0).edit(); val last = java.time.YearMonth.now().minusMonths(1)
+        for (i in 0L..23L) { val m = last.minusMonths(i); e.putString("$m|Brandenburg/Berlin", "%.1f".format(java.util.Locale.US, 10 - 10 * cos((m.monthValue - 1) / 1.91) - if (i > 11) .8 else .0)); e.putString("$m|Deutschland", "1") }
+        e.commit() }
+    private fun longer() { val db = Db.get(ctx); val m = db.meters().first { it.type == Type.GAS }; val first = db.readings(m.id).first(); var v = first.value; var d = first.ts.toDate()
+        repeat(28) { v -= 14 * 1.08 * (3.2 + 2.8 * cos((d.dayOfYear - 15) / 58.0)); d = d.minusDays(14); if (v > 0) db.addReading(m.id, d.atTime(12, 0).atZone(zone).toEpochSecond(), v) } }
+
+    @Test fun statistik() {
+        seed(); longer(); rule.setContent { AppTheme(false) { Root() } }
+        rule.onNodeWithText("Statistik").performClick(); await("Letzte 12 Monate"); await("Kosten nach Jahren"); shot("40_statistik_strom")
+        rule.onNodeWithText("Heizung").performClick(); await("Bundesland wählen"); shot("41_statistik_ohne_ort")
+        Db.get(ctx).putPlace(Place(Place.HOME, "Altbauwohnung", 72.0, "Berlin")); weather(); Db.changed(); await("Außentemperatur, Berlin"); shot("42_statistik_heizung")
+        rule.onNodeWithContentDescription("Diagramm Verlauf Heizung").performScrollTo().performTouchInput { click(androidx.compose.ui.geometry.Offset(width * .6f, height / 2f)) }
+        await("als ein Jahr davor"); shot("43_statistik_auswahl"); rule.onNodeWithText("Auswahl aufheben").performScrollTo().performClick(); await("Monat antippen")
+        await("kWh je m²"); rule.onNodeWithText("kWh je m²", substring = true).performScrollTo(); shot("44_statistik_jahre")
+    }
+
+    @Test fun aussehenUndWohnung() {
+        seed(); longer(); weather(); Db.get(ctx).putPlace(Place(Place.HOME, "Altbauwohnung", 72.0, "Berlin")); rule.setContent { AppTheme { Root() } }
+        rule.onNodeWithText("Mehr").performClick(); await("Aussehen"); rule.onNodeWithText("Aussehen").performScrollTo(); rule.onNodeWithText("Beere").performScrollTo(); shot("50_aussehen")
+        rule.onNodeWithText("Dunkel").performClick(); rule.onNodeWithText("Beere").performClick(); rule.waitUntil(5000) { Settings(ctx).colors == Colors.BEERE && Settings(ctx).mode == Mode.DUNKEL }; shot("51_aussehen_beere_dunkel")
+        rule.onNodeWithText("Übersicht").performClick(); rule.onNodeWithText("Statistik").performClick(); await("Kosten nach Jahren"); rule.onNodeWithText("Heizung").performClick(); await("Außentemperatur, Berlin"); shot("52_statistik_beere_dunkel")
+        for ((o, m, n) in listOf(Triple(Colors.SONNE, Mode.HELL, "53_sonne"), Triple(Colors.MEER, Mode.HELL, "54_meer"), Triple(Colors.MEER, Mode.DUNKEL, "55_meer_dunkel"))) { Settings(ctx).colors = o; Settings(ctx).mode = m; rule.onNodeWithText("Aktuell").performClick(); await("Verbrauch jetzt"); rule.onNodeWithText("Monat").performClick(); await("Vormonat"); shot(n) }
+        Settings(ctx).colors = Colors.ORIGINAL; Settings(ctx).mode = Mode.HELL
+        rule.onNodeWithText("Altbauwohnung").performClick(); await("Vertrag hinzufügen"); rule.onNodeWithText("Vertrag hinzufügen").performScrollTo().performClick(); await("Neuer Vertrag")
+        rule.onNodeWithText("Internet").performScrollTo().performClick(); rule.onNodeWithText("Anbieter").performTextInput("Beispielnetz"); rule.onNodeWithText("Kosten im Monat", substring = true).performTextInput("39,99"); shot("56_vertrag"); rule.onNodeWithText("Speichern").performScrollTo().performClick(); await("39,99 € im Monat")
+        Db.get(ctx).putContract(Contract(place = Place.HOME, branch = Branch.MIETE, name = "Hausverwaltung Muster", monthly = 780.0, number = "4711", cancelBy = null)); Db.get(ctx).putContract(Contract(place = Place.HOME, branch = Branch.STROM, name = "Stadtstrom", monthly = 62.0, number = "", cancelBy = LocalDate.now().plusDays(20)))
+        await("Kündigen bis"); shot("57_wohnung")
+        rule.onNodeWithText("Weitere Wohnung anlegen").performScrollTo().performClick(); await("Neue Wohnung"); rule.onNodeWithText("Name").performTextInput("Gartenlaube"); shot("58_neue_wohnung"); rule.onNodeWithText("Speichern").performScrollTo().performClick(); await("gehören immer zur gewählten")
+        rule.waitUntil(5000) { Db.get(ctx).place().name == "Gartenlaube" }
+        rule.onNodeWithText("Übersicht").performClick(); await("Womit möchtest du anfangen?"); rule.onNodeWithText("Gartenlaube").performClick(); await("Wohnung und Verträge"); rule.onNodeWithText("Altbauwohnung").performClick(); await("Verbrauch jetzt")
+    }
+
+    @Test fun zaehlerarten() {
+        seed(); rule.setContent { AppTheme(false) { Root() } }
+        rule.onNodeWithText("Ablesen").performClick(); await("Neuer Zähler"); rule.onNodeWithText("Neuer Zähler", substring = true).performScrollTo().performClick(); await("Fernwärme"); shot("60_zaehlerarten")
+        rule.onNodeWithText("Öl").performScrollTo().performClick(); await("wie viel im Tank ist"); rule.onNodeWithText("Name").performScrollTo().performTextInput("Heizöltank"); shot("61_oel"); rule.onNodeWithText("Anlegen").performScrollTo().performClick()
+        await("Vorrat"); rule.onNodeWithText("Vorrat").performTextInput("1500"); rule.onNodeWithText("Speichern").performScrollTo().performClick(); await("1500 Liter"); rule.onNodeWithText("Vorrat").performTextInput("2500"); await("Ich habe aufgefüllt"); rule.onNodeWithText("Speichern").assertIsNotEnabled()
+        val db = Db.get(ctx); db.addMeter(Kind.WASSER, "Beet und Rasen", "m³", 1.0, type = Type.GARTEN, credit = 2.2).let { g -> val t = LocalDate.now(); db.putUsage(g, "D", (1L..20L).associate { t.minusDays(it).toEpochDay() to .12 }) }
+        rule.onNodeWithText("Übersicht").performClick(); await("Verbrauch jetzt"); rule.onNodeWithText("Jahr").performClick(); rule.onNode(hasText("Wasser") and hasClickAction()).performScrollTo().performClick(); await("Deine Zähler"); rule.onNodeWithText("Deine Zähler").performScrollTo(); shot("62_anteile")
+        rule.onNodeWithText("Mehr").performClick(); await("Von Hand abgelesene"); rule.onNodeWithText("Beet und Rasen").performScrollTo(); shot("63_zaehlerliste"); rule.onAllNodesWithContentDescription("Zähler bearbeiten").onLast().performScrollTo().performClick(); await("Abwasserpreis"); shot("64_zaehler_bearbeiten")
+    }
+
     @Test fun dunkel() {
         seed(); rule.setContent { AppTheme(true) { Root() } }
         await("342 W"); rule.onNodeWithText("Woche").performClick(); await("KW"); Thread.sleep(300); shot("8_dunkel_woche")
@@ -239,7 +282,7 @@ class ScreenTest {
     }
 
     @Test fun anmelden() {
-        rule.setContent { AppTheme(false) { SettingsScreen() } }
+        rule.setContent { AppTheme(false) { SettingsScreen {} } }
         await("Smarte Zähler"); rule.onNodeWithText("Inexogy (Discovergy)").performClick(); await("Inexogy-Portal")
         rule.onNodeWithText("Verbinden").assertIsNotEnabled()
         rule.onNodeWithText("E-Mail").performClick().performTextInput("a@b.de"); rule.onNodeWithText("Passwort").performClick().performTextInput("geheim")
@@ -250,7 +293,7 @@ class ScreenTest {
     @Test fun neuerGaszaehler() {
         rule.setContent { AppTheme(false) { ReadingScreen() } }
         await("Neuer Zähler"); rule.onNodeWithText("Neuer Zähler", substring = true).performClick(); await("Anlegen")
-        rule.onNodeWithText("Heizung").performClick(); rule.onNodeWithText("Gas m³").performClick()
+        rule.onNodeWithText("Gas").performClick(); await("Brennwert"); rule.onNodeWithText("Gas m³").assertExists()
         rule.onNodeWithText("Name").performClick().performTextInput("Therme"); shot("0_neuer_zaehler")
         rule.onNodeWithText("Anlegen").performScrollTo().performClick(); await("Fotografieren"); rule.onNodeWithText("Therme").assertExists()
         assertEquals(10.0, Db.get(ctx).meters().single().factor, 0.0)

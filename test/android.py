@@ -110,6 +110,9 @@ try:
     # Tarif auswählen: Die Kosten müssen danach auf der Übersicht stehen.
     hoch(); hoch(); tap('Zurück'); time.sleep(1)  # Die App merkt sich sonst die Strom-Seite
     tap('Mehr'); time.sleep(1); runter()
+    for _ in range(4):
+        if 'Deine Tarife' in texts() and 'Wasser' in texts(): break
+        runter()
     tap('Wasser'); wait('Wasser: Tarif'); tap('Kaltwasser mit Abwasser, Wohnung im Mehrfamilienhaus'); time.sleep(1); shot('5_tarif'); tap('Tarif speichern'); wait('Deine Tarife')
     tap('Übersicht'); hoch(); runter(); runter()
     if not any('€' in x for x in wait('Wasser')): fail('Kosten nach der Tarifwahl fehlen')
@@ -187,6 +190,10 @@ try:
     t = wait('Posten erkannt', 90); shot('13_erkannt')
     if '1004,55' not in t: fail('Heizkosten 1.004,55 nicht aus dem PDF erkannt')
     bis('Speichern'); tap('Speichern'); wait('Nebenkosten'); print('Konto fertig')
+    # Neu in 1.9: Abgleich einschalten, Statistik, Wohnung und Farben
+    tap('Konto'); wait('Angemeldet als'); bis('Zählerdaten abgleichen'); tap('Zählerdaten abgleichen'); wait('Alles ist auf dem neuesten Stand'); shot('15_abgleich')
+    tap('Übersicht'); hoch(); hoch(); tap('Statistik'); wait('Letzte 12 Monate'); wait('nach Jahren'); shot('16_statistik')
+    tap('Mein Zuhause'); wait('Vertrag hinzufügen'); shot('17_wohnung'); tap('Mehr'); bis('Beere'); tap('Dunkel'); tap('Beere'); time.sleep(1); shot('18_farben'); tap('Original'); tap('Wie das Handy')
     sh(f'settings put global holdir_ohne_werbung 0; am force-stop {P}; am start -n {P}/.MainActivity'); time.sleep(20); shot('14_werbung')
     print('Mit Werbung:', texts()[:12], flush=True)
     if not sh(f'pidof {P}').strip(): fail('Mit Werbung läuft die App nicht mehr')

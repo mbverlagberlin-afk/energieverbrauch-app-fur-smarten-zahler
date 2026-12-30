@@ -42,7 +42,7 @@ fun StandLines(stands: List<Stand>) {
 }
 
 private val heroInk = Color(0xFFFFFFFF)
-private val heroInk2 = Color(0xFFA9C4BD)
+private val heroInk2 @Composable get() = LocalPalette.current.soft
 private val heroLine = Color(0x26FFFFFF)
 
 @Composable

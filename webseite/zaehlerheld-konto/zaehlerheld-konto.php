@@ -2,13 +2,13 @@
 /**
  * Plugin Name: Zählerheld Konto
  * Description: Kundenkonto für die App Zählerheld auf eigener Seite (/zaehlerheld/): Nebenkostenabrechnungen eintragen oder aus dem PDF auslesen, Jahre vergleichen, mit der App abgleichen. Shortcode [zaehlerheld]. Nutzt WooCommerce für Konten und Bezahlung.
- * Version: 1.10.2
+ * Version: 1.11.0
  * Author: OneBerlin Media
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
 
-const ZHK_VERSION = '1.10.2';
+const ZHK_VERSION = '1.11.0';
 require __DIR__ . '/auslesen.php';
 
 /** Posten wie in der App (Bills.kt). Die Schlüssel stehen in gespeicherten Daten und dürfen sich nicht ändern. */
@@ -22,7 +22,29 @@ function zhk_posts() {
 }
 function zhk_table() { global $wpdb; return $wpdb->prefix . 'zhk_bills'; }
 
+function zhk_data_table() { global $wpdb; return $wpdb->prefix . 'zhk_data'; }
+
 // ---------- Einrichten ----------
+/** Zählerdaten für den Abgleich zwischen Geräten. rev zählt je Konto hoch, damit ein Gerät nur holt, was es noch nicht kennt. */
+function zhk_data_setup() {
+    global $wpdb;
+    if (get_option('zhk_data_db') === '1') return;
+    require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+    dbDelta('CREATE TABLE ' . zhk_data_table() . " (
+        id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+        user_id bigint(20) unsigned NOT NULL,
+        uid varchar(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        data text NOT NULL,
+        updated bigint(20) unsigned NOT NULL,
+        deleted tinyint(1) NOT NULL DEFAULT 0,
+        rev bigint(20) unsigned NOT NULL,
+        PRIMARY KEY  (id),
+        UNIQUE KEY user_uid (user_id,uid),
+        KEY user_rev (user_id,rev)
+    ) " . $wpdb->get_charset_collate());
+    if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like(zhk_data_table())))) update_option('zhk_data_db', '1');
+}
+add_action('init', 'zhk_data_setup', 5);
 register_activation_hook(__FILE__, function () {
     global $wpdb;
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
@@ -124,7 +146,7 @@ function zhk_delete_account($u) {
     $own = get_user_meta($id, 'zhk_agreed', true) && array_values($u->roles) === array(get_role('customer') ? 'customer' : 'subscriber');
     $orders = function_exists('wc_get_orders') && wc_get_orders(array('customer_id' => $id, 'limit' => 1, 'return' => 'ids', 'status' => 'any'));
     $content = $wpdb->get_var($wpdb->prepare("SELECT ID FROM {$wpdb->posts} WHERE post_author=%d LIMIT 1", $id));
-    $wpdb->delete(zhk_table(), array('user_id' => $id));
+    $wpdb->delete(zhk_table(), array('user_id' => $id)); zhk_data_clear($id);
     delete_user_meta($id, 'zhk_tokens');
     if (!$own || $orders || $content) return 'data';
     require_once ABSPATH . 'wp-admin/includes/user.php';
@@ -173,7 +195,9 @@ function zhk_clean($in) {
     }
     $pre = isset($in['prepaid']) ? zhk_number($in['prepaid']) : null;
     if (!$items || $pre === false) return null;
-    return array('uid' => $uid, 'updated' => $updated, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'), 'items' => $items, 'prepaid' => $pre);
+    // Ohne Angabe gehört die Abrechnung zur ersten Wohnung.
+    $place = strtolower((string) ($in['place'] ?? '')); $extra = preg_match('/^[0-9a-f-]{36}$/', $place) ? array('place' => $place, 'placeName' => mb_substr(sanitize_text_field((string) ($in['placeName'] ?? '')), 0, 60)) : array();
+    return $extra + array('uid' => $uid, 'updated' => $updated, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'), 'items' => $items, 'prepaid' => $pre);
 }
 function zhk_bills($user_id) {
     global $wpdb;
@@ -186,6 +210,53 @@ function zhk_store($user_id, $b) {
     if ($old && $old->updated >= $b['updated']) return; // Die neuere Fassung gewinnt.
     $row = array('user_id' => $user_id, 'uid' => $b['uid'], 'data' => wp_json_encode($b), 'updated' => $b['updated'], 'deleted' => empty($b['deleted']) ? 0 : 1);
     if ($old) $wpdb->update(zhk_table(), $row, array('id' => $old->id)); else $wpdb->insert(zhk_table(), $row);
+}
+
+// ---------- Zählerdaten für mehrere Geräte ----------
+// Der Inhalt gehört der App, der Server prüft nur Form und Größe und zeigt ihn nirgends an.
+const ZHK_DATA_MAX = 40000;
+function zhk_data_clear($user_id) { global $wpdb; $wpdb->delete(zhk_data_table(), array('user_id' => $user_id)); delete_user_meta($user_id, 'zhk_data'); }
+function zhk_data_sync($id, $epoch, $since, $items) {
+    global $wpdb; $t = zhk_data_table(); $bad = new WP_Error('zhk', 'Ungültige Daten.', array('status' => 400));
+    if (!is_array($items) || count($items) > 500 || !is_string($epoch) || !is_int($since) || $since < 0) return $bad;
+    $now = (int) (microtime(true) * 1000); $clean = array();
+    foreach ($items as $i) {
+        if (!is_array($i) || !is_string($i['uid'] ?? null) || !preg_match('/^[ozrtvp]:[A-Za-z0-9:-]{3,90}$/', $i['uid']) || !is_int($i['updated'] ?? null) || $i['updated'] <= 0) return $bad;
+        $gone = !empty($i['deleted']); $data = $gone ? '' : wp_json_encode($i['data'] ?? null);
+        if (!$gone && (!is_array($i['data'] ?? null) || !$i['data'] || strlen($data) > 8000)) return $bad;
+        $clean[] = array('uid' => $i['uid'], 'updated' => min($i['updated'], $now), 'deleted' => $gone ? 1 : 0, 'data' => $data);
+    }
+    // Zwei Geräte gleichzeitig bekämen sonst dieselbe Nummer, und eines verpasste die Änderungen des anderen.
+    $lock = 'zhk_data_' . $id;
+    if (!$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 8)', $lock))) return new WP_Error('zhk', 'Ein anderes Gerät gleicht gerade ab. Bitte versuch es gleich noch einmal.', array('status' => 409));
+    try {
+        wp_cache_delete($id, 'user_meta');
+        $have = (string) get_user_meta($id, 'zhk_data', true);
+        // Auf einem anderen Gerät gelöscht: Dieses hier darf nicht alles von selbst wieder hochladen.
+        if ($epoch !== '' && $epoch !== $have) return new WP_Error('zhk_off', 'Die Zählerdaten im Konto wurden gelöscht. Der Abgleich ist deshalb ausgeschaltet, auf diesem Gerät ist noch alles da.', array('status' => 409));
+        if ($have === '') { $have = wp_generate_password(16, false); update_user_meta($id, 'zhk_data', $have); }
+        if ($clean) {
+            if ((int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $t WHERE user_id=%d", $id)) + count($clean) > ZHK_DATA_MAX) return new WP_Error('zhk', 'Im Konto ist kein Platz mehr für weitere Zählerdaten.', array('status' => 400));
+            $rev = (int) $wpdb->get_var($wpdb->prepare("SELECT MAX(rev) FROM $t WHERE user_id=%d", $id));
+            $in = implode(',', array_fill(0, count($clean), '%s')); $old = array();
+            foreach ($wpdb->get_results($wpdb->prepare("SELECT id,uid,updated,rev,deleted,data FROM $t WHERE user_id=%d AND uid IN ($in)", array_merge(array($id), array_column($clean, 'uid')))) as $r) $old[$r->uid] = $r;
+            $wpdb->query('START TRANSACTION');
+            foreach ($clean as $c) {
+                $o = $old[$c['uid']] ?? null;
+                if (!$o && $c['deleted']) continue;
+                // Kennt das Gerät die Fassung im Konto, gilt seine Änderung. Sonst gewinnt die jüngere.
+                if ($o && $o->rev > $since && $o->updated > $c['updated']) continue;
+                $row = $c + array('user_id' => $id, 'rev' => ++$rev);
+                $ok = $o ? $wpdb->update($t, $row, array('id' => $o->id)) : $wpdb->insert($t, $row);
+                if ($ok === false) { $wpdb->query('ROLLBACK'); return new WP_Error('zhk', 'Die Daten konnten nicht gespeichert werden. Bitte versuch es später noch einmal.', array('status' => 500)); }
+            }
+            $wpdb->query('COMMIT');
+        }
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT uid,data,deleted,rev FROM $t WHERE user_id=%d AND rev>%d ORDER BY rev LIMIT 1001", $id, $since));
+    } finally { $wpdb->query($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock)); }
+    $more = count($rows) > 1000; $rows = array_slice($rows, 0, 1000);
+    return array('epoch' => $have, 'rev' => $rows ? (int) end($rows)->rev : $since, 'more' => $more,
+        'items' => array_map(function ($r) { return $r->deleted ? array('uid' => $r->uid, 'deleted' => true) : array('uid' => $r->uid, 'data' => json_decode($r->data)); }, $rows));
 }
 
 // ---------- Auslesungen ----------
@@ -264,6 +335,12 @@ add_action('rest_api_init', function () {
         foreach (zhk_bills($id) as $b) if (empty($b['deleted'])) zhk_store($id, array('uid' => $b['uid'], 'updated' => max((int) (microtime(true) * 1000), $b['updated'] + 1), 'deleted' => true));
         return zhk_state();
     });
+    $route('/data', 'POST', function ($r) {
+        $id = get_current_user_id();
+        if (zhk_limited('data' . $id, 1200, HOUR_IN_SECONDS)) return new WP_Error('zhk', 'Zu viele Abgleiche. Bitte warte eine Stunde.', array('status' => 429));
+        return zhk_data_sync($id, $r['epoch'], $r['since'], $r['items']);
+    });
+    $route('/data', 'DELETE', function () { zhk_data_clear(get_current_user_id()); return array('ok' => true); });
     $route('/account', 'DELETE', function ($r) {
         $u = wp_get_current_user();
         if (zhk_staff($u)) return new WP_Error('zhk', 'Dieses Konto lässt sich hier nicht löschen.', array('status' => 400));
@@ -292,11 +369,12 @@ add_filter('rest_post_dispatch', function ($res, $server, $req) {
 }, 10, 3);
 
 // ---------- Datenschutz ----------
-add_action('deleted_user', function ($id) { global $wpdb; $wpdb->delete(zhk_table(), array('user_id' => $id)); });
+add_action('deleted_user', function ($id) { global $wpdb; $wpdb->delete(zhk_table(), array('user_id' => $id)); zhk_data_clear($id); });
 add_filter('wp_privacy_personal_data_exporters', function ($l) {
     $l['zaehlerheld'] = array('exporter_friendly_name' => 'Zählerheld', 'callback' => function ($email) {
         $u = get_user_by('email', $email); $out = array();
         foreach ($u ? zhk_bills($u->ID) : array() as $b) if (empty($b['deleted'])) $out[] = array('group_id' => 'zaehlerheld', 'group_label' => 'Nebenkostenabrechnungen', 'item_id' => $b['uid'], 'data' => array(array('name' => $b['from'] . ' bis ' . $b['to'], 'value' => wp_json_encode($b, JSON_UNESCAPED_UNICODE))));
+        if ($u) { global $wpdb; foreach ($wpdb->get_results($wpdb->prepare('SELECT uid,data FROM ' . zhk_data_table() . ' WHERE user_id=%d AND deleted=0', $u->ID)) as $r) $out[] = array('group_id' => 'zaehlerheld-daten', 'group_label' => 'Zählerdaten', 'item_id' => $r->uid, 'data' => array(array('name' => $r->uid, 'value' => $r->data))); }
         return array('data' => $out, 'done' => true);
     });
     return $l;
@@ -304,7 +382,7 @@ add_filter('wp_privacy_personal_data_exporters', function ($l) {
 add_filter('wp_privacy_personal_data_erasers', function ($l) {
     $l['zaehlerheld'] = array('eraser_friendly_name' => 'Zählerheld', 'callback' => function ($email) {
         global $wpdb; $u = get_user_by('email', $email); $n = $u ? $wpdb->delete(zhk_table(), array('user_id' => $u->ID)) : 0;
-        if ($u) delete_user_meta($u->ID, 'zhk_tokens');
+        if ($u) { $n += (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . zhk_data_table() . ' WHERE user_id=%d', $u->ID)); zhk_data_clear($u->ID); delete_user_meta($u->ID, 'zhk_tokens'); }
         return array('items_removed' => (bool) $n, 'items_retained' => false, 'messages' => array(), 'done' => true);
     });
     return $l;

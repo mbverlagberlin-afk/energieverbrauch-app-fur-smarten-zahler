@@ -34,7 +34,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { AppTheme { Root() } }
+        setContent {
+            val dark = isDark()
+            // Uhr und Akku oben bleiben auch lesbar, wenn die App anders eingestellt ist als das Handy.
+            androidx.compose.runtime.LaunchedEffect(dark) {
+                val style = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(style, style)
+            }
+            AppTheme(dark) { Root() }
+        }
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { delay(15_000); Sync.live(this@MainActivity) } } }
     }
 
@@ -60,21 +68,26 @@ fun Root() {
     var day by rememberSaveable { mutableStateOf<String?>(null) }
     val version by Db.version.collectAsState()
     val anchor = remember(day, version) { day?.let(LocalDate::parse) ?: LocalDate.now() }
-    BackHandler(tab != 0 || detail != null) { if (tab != 0) tab = 0 else detail = null }
+    var stats by rememberSaveable { mutableStateOf(false) }
+    // Woher die Seite „Wohnung“ geöffnet wurde, dorthin führt „Zurück“.
+    var from by rememberSaveable { mutableIntStateOf(2) }
+    fun place() { from = tab; tab = 5 }
+    BackHandler(tab != 0 || detail != null || stats) { if (tab != 0) tab = 0 else if (detail != null) detail = null else stats = false }
     Scaffold(bottomBar = {
         NavigationBar {
             listOf(Triple(0, "Übersicht", R.drawable.i_bar_chart), Triple(1, "Ablesen", R.drawable.i_speed), Triple(3, "Nebenkosten", R.drawable.i_receipt), Triple(4, "Konto", R.drawable.i_person), Triple(2, "Mehr", R.drawable.i_settings)).forEach { (i, t, icon) ->
-                NavigationBarItem(tab == i, { if (tab == i) detail = null; tab = i }, { Icon(painterResource(icon), null) }, label = { Text(t, fontSize = 11.sp, letterSpacing = 0.sp, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible) })
+                NavigationBarItem(tab == i, { if (tab == i) { detail = null; stats = false }; tab = i }, { Icon(painterResource(icon), null) }, label = { Text(t, fontSize = 11.sp, letterSpacing = 0.sp, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible) })
             }
         }
     }) { pad ->
         Box(Modifier.padding(pad)) {
             when (tab) {
-                0 -> UsageScreen(detail, period, anchor, { detail = it }, { period = it }, { d -> day = d.toString().takeIf { d != LocalDate.now() } }, { tab = it })
+                0 -> UsageScreen(detail, period, anchor, { detail = it }, { period = it }, { d -> day = d.toString().takeIf { d != LocalDate.now() } }, stats, { stats = it }, ::place, { tab = it })
                 1 -> ReadingScreen()
                 3 -> BillsScreen { tab = 4 }
                 4 -> AccountScreen { tab = 3 }
-                else -> SettingsScreen()
+                5 -> PlaceScreen { tab = from }
+                else -> SettingsScreen(::place)
             }
         }
     }

@@ -56,7 +56,7 @@ fun BillsScreen(onAccount: () -> Unit) {
     var found by remember { mutableStateOf<Found?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
-    val bills = loaded { Db.get(it).bills() }
+    val bills = loaded { x -> Db.get(x).let { d -> val p = d.place().uid; d.bills().filter { it.place == p } } }
     // Beim Öffnen, nach dem Anmelden und nach jeder eigenen Änderung mit dem Konto abgleichen
     val stamp = loaded { (Settings(it).account != null) to Db.get(it).billsOut().toString().hashCode() }
     LaunchedEffect(stamp) { if (stamp?.first == true) problem = Account.sync(ctx) }
@@ -68,7 +68,7 @@ fun BillsScreen(onAccount: () -> Unit) {
         if (bills.isEmpty()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.hero).padding(24.dp), Arrangement.spacedBy(12.dp)) {
                 Text("Was ist teurer geworden?", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("Trage die Grunddaten deiner Betriebskostenabrechnung ein. Ab der zweiten siehst du für jeden Posten, was gestiegen und was gesunken ist.", color = Color(0xFFA9C4BD))
+                Text("Trage die Grunddaten deiner Betriebskostenabrechnung ein. Ab der zweiten siehst du für jeden Posten, was gestiegen und was gesunken ist.", color = LocalPalette.current.soft)
             }
             Text("Kennt die App deinen Verbrauch für Heizung oder Wasser aus demselben Zeitraum, prüft sie auch, ob die abgerechnete Menge dazu passt.", color = c.ink2, fontSize = 14.sp)
         }
@@ -91,7 +91,7 @@ fun BillsScreen(onAccount: () -> Unit) {
 
 @Composable
 private fun Hero(b: Bill) {
-    val soft = Color(0xFFA9C4BD)
+    val soft = LocalPalette.current.soft
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(LocalPalette.current.hero).padding(20.dp), Arrangement.spacedBy(4.dp)) {
         Text("Abrechnung ${b.title}", color = soft, fontSize = 14.sp)
         Text(euro(b.total), color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
@@ -225,7 +225,7 @@ private fun BillForm(old: Bill?, latest: Bill?, found: Found?, onClose: () -> Un
     }) {
         Button({
             val b = Bill(from, to, items, parseNumber(prepaid, true), old?.id ?: 0).let { n -> if (old == null) n else n.copy(uid = old.uid, updated = old.updated) }
-            scope.launch(Dispatchers.IO) { Db.get(ctx).putBill(b) }.invokeOnCompletion { onClose() }
+            scope.launch(Dispatchers.IO) { val db = Db.get(ctx); val p = db.places().firstOrNull { it.uid == old?.place } ?: db.place(); db.putBill(b.copy(place = p.uid, placeName = p.name)) }.invokeOnCompletion { onClose() }
         }, Modifier.fillMaxWidth().height(48.dp), enabled = fine && lonely == null && items.isNotEmpty() && to > from) { Text("Speichern") }
         if (old != null) TextButton({ asking = true }) { Text("Abrechnung löschen", color = c.error) }
     }

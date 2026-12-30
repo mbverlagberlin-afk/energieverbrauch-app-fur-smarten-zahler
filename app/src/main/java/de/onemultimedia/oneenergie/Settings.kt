@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import org.json.JSONObject
 import java.security.KeyStore
 import java.time.LocalDate
 import javax.crypto.Cipher
@@ -14,41 +15,71 @@ import javax.crypto.spec.GCMParameterSpec
 /** Preise in Euro je Basiseinheit und Euro je Monat. */
 data class Price(val perUnit: Double, val basePerMonth: Double)
 
-class Settings(ctx: Context) {
+/** Ohne [forPlace] gelten Preise für die gerade gewählte Wohnung. */
+class Settings(ctx: Context, forPlace: String? = null) {
     private val p = ctx.applicationContext.getSharedPreferences("einstellungen", Context.MODE_PRIVATE)
 
-    private fun manual(k: Kind) = Price(p.getString("preis_$k", null)?.toDoubleOrNull() ?: 0.0, p.getString("grund_$k", null)?.toDoubleOrNull() ?: 0.0)
+    var mode: Mode
+        get() = Mode.entries.firstOrNull { it.name == p.getString("aussehen", null) } ?: Mode.HANDY
+        set(v) { p.edit().putString("aussehen", v.name).apply(); Db.changed() }
+    var colors: Colors
+        get() = Colors.entries.firstOrNull { it.name == p.getString("farben", null) } ?: Colors.ORIGINAL
+        set(v) { p.edit().putString("farben", v.name).apply(); Db.changed() }
 
-    fun tariff(k: Kind): Tariff? = Tariffs.byId(p.getString("tarif_$k", null))
+    /** Die Wohnung, die App und Widgets gerade zeigen. Preise und Tarife gelten je Wohnung. */
+    var place: String
+        get() = p.getString("wohnung", null) ?: Place.HOME
+        set(v) { p.edit().putString("wohnung", v).apply(); Db.changed() }
+    private val at: String = (forPlace ?: place).let { if (it == Place.HOME) "" else "@$it" }
+
+    /** Abgleich der Zählerdaten. Gilt nur für das Konto, mit dem er eingeschaltet wurde. */
+    var devices: Boolean
+        get() = account != null && accountMail.isNotEmpty() && p.getString("abgleich", null) == accountMail
+        set(v) { p.edit().putString("abgleich", if (v) accountMail else null).apply(); Db.changed() }
+
+    var devicesMail: String?
+        get() = p.getString("abgleich_konto", null)
+        set(v) = p.edit().putString("abgleich_konto", v).apply()
+
+    private fun priceKeys(k: Kind) = listOf("preis_$k", "grund_$k", "tarif_$k") + if (k == Kind.STROM) listOf("dyn_seit", "dyn_aufschlag", "dyn_grund") else emptyList()
+    /** Preise der Wohnung für den Abgleich mit anderen Geräten. */
+    fun priceData(k: Kind) = JSONObject().apply { priceKeys(k).forEach { key -> p.getString(key + at, null)?.let { put(key, it) } } }
+    fun setPriceData(k: Kind, o: JSONObject?) {
+        p.edit().apply { priceKeys(k).forEach { key -> if (o != null && o.has(key)) putString(key + at, o.getString(key)) else remove(key + at) } }.apply()
+    }
+
+    private fun manual(k: Kind) = Price(p.getString("preis_$k$at", null)?.toDoubleOrNull() ?: 0.0, p.getString("grund_$k$at", null)?.toDoubleOrNull() ?: 0.0)
+
+    fun tariff(k: Kind): Tariff? = Tariffs.byId(p.getString("tarif_$k$at", null))
 
     /** Fester Preis an diesem Tag. Mit dynamischem Tarif ist das der Preis, der davor galt. */
     fun price(k: Kind, day: LocalDate = LocalDate.now()): Price =
         tariff(k)?.takeIf { !it.dynamic }?.at(day)?.let { Price(it.perUnit, it.basePerMonth) } ?: manual(k)
 
     fun setPrice(k: Kind, v: Price) {
-        p.edit().putString("preis_$k", "${v.perUnit}").putString("grund_$k", "${v.basePerMonth}").remove("tarif_$k").apply()
-        if (k == Kind.STROM) p.edit().remove("dyn_seit").apply()
+        p.edit().putString("preis_$k$at", "${v.perUnit}").putString("grund_$k$at", "${v.basePerMonth}").remove("tarif_$k$at").apply()
+        if (k == Kind.STROM) p.edit().remove("dyn_seit$at").apply()
         Db.changed()
     }
 
     fun setTariff(t: Tariff, today: LocalDate = LocalDate.now()) {
         if (t.dynamic) startDynamic(today)
-        p.edit().putString("tarif_${t.kind}", t.id).apply()
-        if (t.kind == Kind.STROM && !t.dynamic) p.edit().remove("dyn_seit").apply()
+        p.edit().putString("tarif_${t.kind}$at", t.id).apply()
+        if (t.kind == Kind.STROM && !t.dynamic) p.edit().remove("dyn_seit$at").apply()
         Db.changed()
     }
 
     fun setOwnDynamic(surcharge: Double, base: Double, today: LocalDate = LocalDate.now()) {
         startDynamic(today)
-        p.edit().putString("dyn_aufschlag", "$surcharge").putString("dyn_grund", "$base").remove("tarif_${Kind.STROM}").apply(); Db.changed()
+        p.edit().putString("dyn_aufschlag$at", "$surcharge").putString("dyn_grund$at", "$base").remove("tarif_${Kind.STROM}$at").apply(); Db.changed()
     }
 
     /** Merkt sich den bisherigen festen Preis für die Tage davor und schaltet den Börsenpreis ein. */
     private fun startDynamic(today: LocalDate) {
         if (dynamicSince != null) return
         val old = price(Kind.STROM, today)
-        p.edit().putString("preis_${Kind.STROM}", "${old.perUnit}").putString("grund_${Kind.STROM}", "${old.basePerMonth}")
-            .putString("dyn_seit", "$today").putBoolean("boerse", true).apply()
+        p.edit().putString("preis_${Kind.STROM}$at", "${old.perUnit}").putString("grund_${Kind.STROM}$at", "${old.basePerMonth}")
+            .putString("dyn_seit$at", "$today").putBoolean("boerse", true).apply()
     }
 
     var boerse: Boolean
@@ -62,17 +93,17 @@ class Settings(ctx: Context) {
         set(v) = p.edit().putString("boerse_fehler", v).apply()
 
     /** Ab diesem Tag gilt der dynamische Tarif, davor der feste Preis. Null heißt: kein dynamischer Tarif. */
-    val dynamicSince: LocalDate? get() = p.getString("dyn_seit", null)?.let(LocalDate::parse)
+    val dynamicSince: LocalDate? get() = p.getString("dyn_seit$at", null)?.let(LocalDate::parse)
     fun isDynamic(day: LocalDate) = boerse && dynamicSince?.let { day >= it } == true
 
     /** Was in Euro je kWh zum Börsenpreis dazukommt, mit Mehrwertsteuer: Netz, Abgaben, Anbieter. */
-    fun surcharge(day: LocalDate) = tariff(Kind.STROM)?.takeIf { it.dynamic }?.at(day)?.perUnit ?: p.getString("dyn_aufschlag", null)?.toDoubleOrNull() ?: 0.0
+    fun surcharge(day: LocalDate) = tariff(Kind.STROM)?.takeIf { it.dynamic }?.at(day)?.perUnit ?: p.getString("dyn_aufschlag$at", null)?.toDoubleOrNull() ?: 0.0
     fun endPrice(boerse: Double, day: LocalDate) = boerse * 1.19 + surcharge(day)
 
     /** Grundpreis im Monat, der an diesem Tag gilt. */
     fun base(k: Kind, day: LocalDate): Double =
         if (k != Kind.STROM || !isDynamic(day)) price(k, day).basePerMonth
-        else tariff(k)?.takeIf { it.dynamic }?.at(day)?.basePerMonth ?: p.getString("dyn_grund", null)?.toDoubleOrNull() ?: 0.0
+        else tariff(k)?.takeIf { it.dynamic }?.at(day)?.basePerMonth ?: p.getString("dyn_grund$at", null)?.toDoubleOrNull() ?: 0.0
 
     fun live(meterId: Long): Pair<Double, Long>? =
         p.getString("live_$meterId", null)?.split("|")?.let { it[0].toDouble() to it[1].toLong() }

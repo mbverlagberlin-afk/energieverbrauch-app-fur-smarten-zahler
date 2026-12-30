@@ -49,7 +49,7 @@ class MonthOutlook(val kind: Kind, val soFar: Double?, val total: Double?, val c
 object Stats {
     /** Mit einem ganzen Jahr an Werten zählt das letzte Jahr, sonst der Schnitt der letzten zwei Monate. Heizung schwankt dafür zu stark mit der Jahreszeit. */
     fun outlook(ctx: Context, kind: Kind, today: LocalDate = LocalDate.now()): Outlook? {
-        val db = Db.get(ctx); val meters = db.meters().filter { it.kind == kind }
+        val db = Db.get(ctx); val meters = db.here(kind)
         if (meters.isEmpty()) return null
         var total = 0.0; var year = true
         for (m in meters) {
@@ -65,7 +65,7 @@ object Stats {
         val s = Settings(ctx)
         val unit = if (kind == Kind.STROM && s.isDynamic(today)) meanPrice(db, s, today)
             else s.price(kind, today).perUnit.takeIf { it > 0 }
-        return Outlook(kind, total, unit?.let { it * total + s.base(kind, today) * 12 }, if (year) "wie im letzten Jahr" else "nach den letzten Wochen")
+        return Outlook(kind, total, unit?.let { it * total + s.base(kind, today) * 12 - if (year) credit(db, kind, today.minusDays(365), today.minusDays(1)) else 0.0 }, if (year) "wie im letzten Jahr" else "nach den letzten Wochen")
     }
 
     /** Durchschnittlicher Endpreis der letzten 30 Tage mit dynamischem Tarif. */
@@ -77,7 +77,7 @@ object Stats {
      * Heizung nimmt davon nur die jüngsten 14 Tage, weil sie dem Wetter folgt. Der laufende Tag zählt mindestens mit dem Schnitt.
      */
     fun month(ctx: Context, kind: Kind, today: LocalDate = LocalDate.now()): MonthOutlook? {
-        val db = Db.get(ctx); val meters = db.meters().filter { it.kind == kind }
+        val db = Db.get(ctx); val meters = db.here(kind)
         if (meters.isEmpty()) return null
         val (from, to) = Period.MONAT.range(today)
         val days = HashMap<LocalDate, Double>(); var soFar: Double? = null; var enough = true
@@ -93,12 +93,12 @@ object Stats {
             }
         }
         if (!enough) return MonthOutlook(kind, soFar, null, null)
-        return MonthOutlook(kind, soFar, days.values.sum(), cost(ctx, kind, days, meters, meanPrice(db, Settings(ctx), today)))
+        return MonthOutlook(kind, soFar, days.values.sum(), cost(ctx, kind, days, meters, meanPrice(db, Settings(ctx), today))?.minus(credit(db, kind, from, today) * days.size / today.dayOfMonth))
     }
 
     fun summary(ctx: Context, kind: Kind, period: Period, anchor: LocalDate, now: LocalDateTime = LocalDateTime.now()): Summary {
         val db = Db.get(ctx)
-        val meters = db.meters().filter { it.kind == kind }
+        val meters = db.here(kind)
         val (from, to) = period.range(anchor)
         val today = now.toLocalDate()
         val per = meters.map { db.days(it, from, minOf(to, today)) }
@@ -130,14 +130,18 @@ object Stats {
         }
 
         return Summary(
-            kind, total, total?.let { cost(ctx, kind, days, meters) },
+            kind, total, total?.let { cost(ctx, kind, days, meters)?.minus(credit(db, kind, from, minOf(to, today))) },
             change(db, meters, per, period, anchor, now), bars, meters.isNotEmpty(),
             if (total == null) hint(db, meters) else null
         )
     }
 
+    /** Einspeisevergütung und gespartes Abwasser in Euro. */
+    internal fun credit(db: Db, kind: Kind, from: LocalDate, to: LocalDate): Double =
+        db.here().filter { it.kind == kind && !it.type.counts && it.credit > 0 }.sumOf { m -> db.days(m, from, to).values.sum() * m.credit }
+
     /** Rechnet Tag für Tag, weil sich Preise zu einem Datum ändern. Kennt die App für einen Tag keinen Preis, gibt es keine Summe. [fallback] springt für Tage ohne Börsenpreis ein. */
-    private fun cost(ctx: Context, kind: Kind, days: Map<LocalDate, Double>, meters: List<Meter>, fallback: Double? = null): Double? {
+    internal fun cost(ctx: Context, kind: Kind, days: Map<LocalDate, Double>, meters: List<Meter>, fallback: Double? = null): Double? {
         val s = Settings(ctx); val db = Db.get(ctx)
         val rules = CostRules(s, kind)
         return days.entries.sumOf { (day, v) ->

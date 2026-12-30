@@ -1,6 +1,6 @@
 # Zählerheld
 
-Android-App für Strom, Heizung und Wasser: Verbrauch und Kosten pro Tag, Woche, Monat und Jahr, mit vier Widgets.
+Android-App für Strom, Heizung und Wasser: Verbrauch und Kosten pro Tag, Woche, Monat und Jahr, mit Statistik, mehreren Wohnungen und vier Widgets.
 
 ## Anbindungen (`Providers.kt`)
 | Anbieter | Anmeldung | Liefert |
@@ -49,6 +49,14 @@ Zum Hochladen gehört der Schlüssel aus `play-key.properties`, der nie ins Repo
 ## Fremde Bestandteile
 Symbole `i_*.xml`: Material Icons von Google, Apache-Lizenz 2.0
 
+
+## Statistik, Zählerarten und Wohnungen
+
+- `Trend.kt`, `StatsUi.kt`: zwölf volle Monate gegen das Jahr davor, bei Heizung mit der Außentemperatur (`Weather.kt`, Monatsmittel je Bundesland vom Deutschen Wetterdienst), dazu Kosten nach Jahren. Halb gemessene Monate zählen nicht, Jahre werden nur Tag gegen gleichen Tag verglichen.
+- `Type` in `Model.kt`: elf Zählerarten, jede gehört zu Strom, Heizung oder Wasser. `counts = false` (Solar, Gartenwasser) zählt nicht zur Summe, `level = true` (Öl, Pellets) liest einen Vorrat ab, der sinkt.
+- `PlaceUi.kt`, `Contracts.kt`: Zähler, Preise, Verträge und Nebenkosten gehören zu einer Wohnung. App und Widgets zeigen die gewählte.
+- `Colors` und `Mode` in `Theme.kt`: vier Farbreihen, hell und dunkel auf Kontrast und Farbfehlsichtigkeit geprüft.
+- `Devices.kt`: Abgleich zwischen Geräten über das Konto, erst nach Einschalten im Reiter „Konto“. Zugangsdaten der Anbieter und Stundenwerte bleiben auf dem Gerät. Der Server (`zhk_data_sync`) prüft nur Form und Größe.
 
 ## Nebenkosten und Konto (`Bills.kt`, `Account.kt`)
 Betriebskostenabrechnungen werden von Hand eingetragen oder ausgelesen und Jahr für Jahr verglichen: Verbrauch und Preis getrennt, verschiedene Zeiträume umgerechnet. Kennt die App den eigenen Verbrauch, prüft sie die abgerechnete Menge.

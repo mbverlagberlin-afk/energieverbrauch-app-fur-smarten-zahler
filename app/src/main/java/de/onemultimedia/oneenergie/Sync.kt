@@ -58,6 +58,8 @@ object Sync {
                 // Erst die Zähler: Eine träge Preisquelle soll die eigenen Werte nicht aufhalten.
                 for (c in db.connections()) syncConnection(ctx, c, meters.filter { it.connectionId == c.id }) { sourceFor(c.provider, JSONObject(Vault.open(c.secret))) }
                 prices(ctx)
+                Weather.update(ctx)
+                Account.devices(ctx)
             }
             Db.changed()
             updateWidgets(ctx)

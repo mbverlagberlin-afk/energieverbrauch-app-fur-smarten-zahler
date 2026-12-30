@@ -84,7 +84,7 @@ fun NumberField(value: String, onChange: (String) -> Unit, label: String, suffix
 
 @Composable
 fun ReadingScreen() {
-    val meters = loaded { Db.get(it).meters().filter { m -> m.manual } }
+    val meters = loaded { Db.get(it).here().filter { m -> m.manual } }
     var chosen by rememberSaveable { mutableStateOf<Long?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
     if (adding) { NewMeterPage({ adding = false }) { chosen = it; adding = false }; return }
@@ -95,7 +95,7 @@ fun ReadingScreen() {
         if (meter == null) Text("Lege zuerst einen Zähler an, zum Beispiel für Wasser oder Heizung.", color = LocalPalette.current.ink2)
         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             meters.forEach { m ->
-                FilterChip(m.id == meter?.id, { chosen = m.id }, { Text(m.name) }, leadingIcon = { Icon(painterResource(m.kind.icon), null, Modifier.size(18.dp), tint = LocalPalette.current.of(m.kind)) })
+                FilterChip(m.id == meter?.id, { chosen = m.id }, { Text(m.name) }, leadingIcon = { Icon(painterResource(m.type.icon), null, Modifier.size(18.dp), tint = LocalPalette.current.of(m.kind)) })
             }
             OutlinedButton({ adding = true }) { Icon(painterResource(R.drawable.i_add), null, Modifier.size(18.dp)); Text(" Neuer Zähler") }
         }
@@ -142,10 +142,12 @@ private fun ReadingForm(meter: Meter) {
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) recognise { Ocr.read(ctx, uri, meter.unit, before?.value) } }
 
     val value = parseNumber(text)
-    val lower = value != null && before != null && value < before.value
-    val higher = value != null && after != null && value > after.value
+    // Ein Vorrat sinkt, ein Zähler steigt.
+    val level = meter.type.level
+    val lower = value != null && before != null && if (level) value > before.value else value < before.value
+    val higher = value != null && !level && after != null && value > after.value
     CardBox {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!level) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ camera = true }, Modifier.weight(1f)) { Icon(painterResource(R.drawable.i_photo_camera), null, Modifier.size(20.dp)); Text(" Fotografieren") }
             OutlinedButton({ gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Aus Galerie") }
         }
@@ -153,16 +155,17 @@ private fun ReadingForm(meter: Meter) {
         if (choices.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
             choices.forEach { v -> FilterChip(text == plain(v), { text = plain(v); swapped = false }, { Text(plain(v)) }) }
         }
-        NumberField(text, { text = it; swapped = false }, "Zählerstand", meter.unit, Modifier.fillMaxWidth())
+        if (level) meter.type.hint?.let { Text(it, color = c.ink2, fontSize = 14.sp) }
+        NumberField(text, { text = it; swapped = false }, if (level) "Vorrat" else "Zählerstand", meter.unit, Modifier.fillMaxWidth())
         before?.let { Text("Davor: ${plain(it.value)} ${meter.unit} am ${it.ts.toDate().format(de("d. MMM yyyy"))}", color = c.ink2, fontSize = 14.sp) }
         TextButton({ picking = true }) { Text("Abgelesen: ${Period.TAG.label(date)}") }
         if (lower) Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(swapped, { swapped = it }); Text("Der Stand ist niedriger als davor. Der Zähler wurde getauscht.", fontSize = 14.sp)
+            Checkbox(swapped, { swapped = it }); Text(if (level) "Es ist mehr da als beim letzten Mal. Ich habe aufgefüllt." else "Der Stand ist niedriger als davor. Der Zähler wurde getauscht.", fontSize = 14.sp)
         }
         if (higher) Text("Am ${after!!.ts.toDate().format(de("d. MMM"))} war der Stand schon niedriger. Bitte Wert oder Datum prüfen.", color = c.error, fontSize = 14.sp)
         Button({
             val v = value ?: return@Button
-            scope.launch(Dispatchers.IO) { Db.get(ctx).addReading(meter.id, ts, v); Sync.refreshWidgets(ctx) }
+            scope.launch(Dispatchers.IO) { Db.get(ctx).addReading(meter.id, free(ts, readings), v); Sync.refreshWidgets(ctx) }
             text = ""; choices = emptyList(); note = "Gespeichert."; swapped = false
         }, Modifier.fillMaxWidth(), enabled = value != null && !higher && (!lower || swapped)) { Text("Speichern") }
     }
@@ -186,44 +189,50 @@ private fun ReadingForm(meter: Meter) {
     if (picking) DayPicker(date, { picking = false }) { day = it.toString(); picking = false }
 }
 
+/** Zwei Stände am selben früheren Tag, etwa vor und nach dem Auffüllen, bleiben in der Reihenfolge der Eingabe. */
+private fun free(ts: Long, readings: List<CounterReading>): Long { var t = ts; val used = readings.map { it.ts }.toSet(); while (t in used) t++; return t }
+
 fun plain(v: Double): String = java.text.DecimalFormat("0.###", java.text.DecimalFormatSymbols(java.util.Locale.GERMANY)).format(v)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DayPicker(day: LocalDate, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
+internal fun DayPicker(day: LocalDate, onClose: () -> Unit, future: Boolean = false, onPick: (LocalDate) -> Unit) {
     val s = rememberDatePickerState(day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), selectableDates = object : SelectableDates {
-        override fun isSelectableDate(utcTimeMillis: Long) = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate() <= LocalDate.now()
+        override fun isSelectableDate(utcTimeMillis: Long) = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate().let { future || it <= LocalDate.now() }
     })
     DatePickerDialog(onClose, { TextButton({ s.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) } }) { Text("Übernehmen") } }) { DatePicker(s) }
 }
 
 @Composable
 private fun NewMeterPage(onClose: () -> Unit, onAdded: (Long) -> Unit) {
-    val ctx = LocalContext.current; val scope = rememberCoroutineScope()
-    var kind by remember { mutableStateOf(Kind.WASSER) }
+    val ctx = LocalContext.current; val c = LocalPalette.current; val scope = rememberCoroutineScope()
+    var type by remember { mutableStateOf(Type.KALTWASSER) }
     var name by remember { mutableStateOf("") }
-    var unit by remember { mutableStateOf("kWh") }
-    var gas by remember { mutableStateOf("10") }
-    val isGas = kind == Kind.HEIZUNG && unit == "m³"
-    val factor = parseNumber(gas)?.takeIf { it > 0 }
+    var unit by remember { mutableStateOf(type.units.first()) }
+    var gas by remember { mutableStateOf("") }
+    var credit by remember { mutableStateOf("") }
+    val ask = asksFactor(type, unit.unit); val factor = parseNumber(gas)?.takeIf { it > 0 }
     FormPage("Neuer Zähler", onClose, form = {
-            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) { Kind.entries.forEach { k -> FilterChip(k == kind, { kind = k }, { Text(k.title) }) } }
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, placeholder = { Text(if (kind == Kind.WASSER) "Kaltwasser Bad" else kind.title) }, singleLine = true)
-            if (kind == Kind.HEIZUNG) {
-                Text("Was zeigt der Zähler an?", fontSize = 14.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("kWh" to "kWh", "MWh" to "MWh", "m³" to "Gas m³").forEach { (u, t) -> FilterChip(u == unit, { unit = u }, { Text(t) }) }
+        Kind.entries.forEach { k ->
+            Text(k.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Type.entries.filter { it.kind == k }.forEach { t ->
+                    FilterChip(t == type, { type = t; unit = t.units.first(); gas = plain(unit.factor); credit = "" }, { Text(if (t == Type.STROM) "Stromzähler" else t.title) }, leadingIcon = { Icon(painterResource(t.icon), null, Modifier.size(18.dp), tint = c.of(k)) })
                 }
             }
-            if (isGas) {
-                NumberField(gas, { gas = it }, "Umrechnung", "kWh je m³")
-                Text("Steht auf der Gasrechnung als Brennwert × Zustandszahl, meist zwischen 9 und 11.", fontSize = 13.sp)
-            }
+        }
+        type.hint?.let { Text(it, color = c.ink2, fontSize = 14.sp) }
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, placeholder = { Text(if (type == Type.KALTWASSER) "Kaltwasser Bad" else type.title) }, singleLine = true)
+        if (type.units.size > 1) {
+            Text("Was zeigt der Zähler an?", fontSize = 14.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { type.units.forEach { u -> FilterChip(u.unit == unit.unit, { unit = u; gas = plain(u.factor) }, { Text(u.title) }) } }
+        }
+        if (ask) FactorField(type, unit.unit, gas) { gas = it }
+        type.creditTitle?.let { CreditField(type, credit) { v -> credit = v } }
     }) {
         Button({
-            val u = when (kind) { Kind.STROM -> "kWh"; Kind.WASSER -> "m³"; Kind.HEIZUNG -> unit }
-            val f = if (isGas) factor!! else if (u == "MWh") 1000.0 else 1.0
-            scope.launch { onAdded(kotlinx.coroutines.withContext(Dispatchers.IO) { Db.get(ctx).addMeter(kind, name.trim().ifEmpty { kind.title }, u, f) }) }
-        }, enabled = !isGas || factor != null) { Text("Anlegen") }
+            scope.launch { onAdded(kotlinx.coroutines.withContext(Dispatchers.IO) { Db.get(ctx).addMeter(type.kind, name.trim().ifEmpty { type.title }, unit.unit, if (ask) factor!! else unit.factor, type = type, credit = parseNumber(credit) ?: 0.0) }) }
+        }, enabled = (!ask || factor != null) && (credit.isBlank() || parseNumber(credit) != null)) { Text("Anlegen") }
     }
 }

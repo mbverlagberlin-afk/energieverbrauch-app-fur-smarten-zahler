@@ -18,7 +18,7 @@ data class Item(val cost: Double, val usage: Double? = null)
 /** Eine Abrechnung mit dem eigenen Anteil in Euro. [prepaid] ist die Summe der Vorauszahlungen. */
 data class Bill(val from: LocalDate, val to: LocalDate, val items: Map<Post, Item>, val prepaid: Double?, val id: Long = 0,
     /** Kennung und Zeitpunkt der letzten Änderung (ms) für den Abgleich mit dem Konto. */
-    val uid: String = UUID.randomUUID().toString(), val updated: Long = 0) {
+    val uid: String = UUID.randomUUID().toString(), val updated: Long = 0, val place: String = Place.HOME, /** Name der Wohnung, nur für die Anzeige im Konto auf der Webseite. */ val placeName: String? = null) {
     val total get() = items.values.sumOf { it.cost }
     val days get() = ChronoUnit.DAYS.between(from, to) + 1
     /** Positiv heißt Nachzahlung, negativ Guthaben. */
@@ -27,6 +27,7 @@ data class Bill(val from: LocalDate, val to: LocalDate, val items: Map<Post, Ite
 
     fun json(): String = data().toString()
     fun data(): JSONObject = JSONObject().put("from", "$from").put("to", "$to").put("prepaid", prepaid ?: JSONObject.NULL)
+        .apply { if (place != Place.HOME) { put("place", place); put("placeName", placeName.orEmpty()) } }
         .put("items", JSONObject().apply { items.forEach { (p, i) -> put(p.name, JSONObject().put("cost", i.cost).put("usage", i.usage ?: JSONObject.NULL)) } })
 
     companion object {
@@ -35,7 +36,7 @@ data class Bill(val from: LocalDate, val to: LocalDate, val items: Map<Post, Ite
         fun parse(id: Long, s: String, uid: String, updated: Long): Bill {
             val o = JSONObject(s)
             return Bill(LocalDate.parse(o.getString("from")), LocalDate.parse(o.getString("to")),
-                items(o.getJSONObject("items")), o.num("prepaid"), id, uid, updated)
+                items(o.getJSONObject("items")), o.num("prepaid"), id, uid, updated, o.optString("place").ifEmpty { Place.HOME }, o.optString("placeName").ifEmpty { null })
         }
     }
 }
@@ -73,7 +74,7 @@ object Bills {
     fun check(ctx: Context, b: Bill): List<Check> {
         val db = Db.get(ctx)
         fun measured(k: Kind): Double? {
-            val m = db.meters().filter { it.kind == k }.ifEmpty { return null }
+            val m = db.here(k).ifEmpty { return null }
             return m.sumOf { x -> db.days(x, b.from, b.to).values.also { if (it.size < b.days * .95) return null }.let { v -> v.average() * b.days } }
         }
         val water = listOf(Post.WARMWASSER, Post.WASSER).mapNotNull { b.items[it]?.usage }.takeIf { it.isNotEmpty() }?.sum()

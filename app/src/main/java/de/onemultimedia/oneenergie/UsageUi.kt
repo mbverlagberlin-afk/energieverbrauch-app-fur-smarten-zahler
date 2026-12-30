@@ -66,7 +66,7 @@ import kotlin.math.roundToInt
 
 private class Usage(
     val kinds: List<Summary>, val empty: Boolean, val errors: List<String>, val now: Now?, val stands: Map<Kind, List<Stand>>,
-    val month: List<MonthOutlook>, val outlook: List<Outlook>, val prices: List<PriceHour>
+    val month: List<MonthOutlook>, val outlook: List<Outlook>, val prices: List<PriceHour>, val shares: List<Share>, val place: Place, val places: List<Place>
 )
 
 /** Lädt neu, sobald sich etwas in der Datenbank ändert. */
@@ -79,32 +79,43 @@ fun <T> loaded(vararg keys: Any?, block: (android.content.Context) -> T): T? {
 
 @Composable
 fun UsageScreen(
-    detail: Kind?, period: Period, anchor: LocalDate, onDetail: (Kind?) -> Unit, onPeriod: (Period) -> Unit, onDay: (LocalDate) -> Unit, onTab: (Int) -> Unit
+    detail: Kind?, period: Period, anchor: LocalDate, onDetail: (Kind?) -> Unit, onPeriod: (Period) -> Unit, onDay: (LocalDate) -> Unit,
+    stats: Boolean, onStats: (Boolean) -> Unit, onPlace: () -> Unit, onTab: (Int) -> Unit
 ) {
     val c = LocalPalette.current
     val ctx = LocalContext.current
     val syncing by Sync.running.collectAsState()
-    val data = loaded(period, anchor) { x ->
-        val db = Db.get(x); val meters = db.meters(); val s = Settings(x)
+    val data = loaded(period, anchor, detail) { x ->
+        val db = Db.get(x); val meters = db.here(); val s = Settings(x); val (from, to) = period.range(anchor)
         Usage(
             Kind.entries.map { Stats.summary(x, it, period, anchor) }, meters.isEmpty(),
             db.connections().mapNotNull { con -> s.error(con.id)?.let { "${con.provider.title}: $it" } }, NowCalc.load(x),
-            Kind.entries.associateWith { k -> stands(x, meters.filter { it.kind == k }) }, Kind.entries.mapNotNull { Stats.month(x, it) }, Kind.entries.mapNotNull { Stats.outlook(x, it) },
-            if (period == Period.TAG && meters.any { it.kind == Kind.STROM }) NowCalc.prices(x, anchor) else emptyList()
+            Kind.entries.associateWith { k -> stands(x, meters.filter { it.kind == k && it.type.counts }) }, Kind.entries.mapNotNull { Stats.month(x, it) }, Kind.entries.mapNotNull { Stats.outlook(x, it) },
+            if (period == Period.TAG && meters.any { it.kind == Kind.STROM && it.type.counts }) NowCalc.prices(x, anchor) else emptyList(),
+            meters.filter { it.kind == detail }.map { m -> Share(m, db.days(m, from, minOf(to, LocalDate.now())).values.takeIf { it.isNotEmpty() }?.sum()) }, db.place(), db.places()
         )
     }
     val today = LocalDate.now()
+    var kind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Kind?>(null) }
     // Eine geöffnete Seite beginnt oben, auch wenn die Übersicht gescrollt war.
-    val scroll = androidx.compose.runtime.key(detail) { rememberScrollState() }
+    val scroll = androidx.compose.runtime.key(detail, stats) { rememberScrollState() }
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(if (detail == null) 68.dp else 56.dp), verticalAlignment = Alignment.CenterVertically) {
             if (detail != null) IconButton({ onDetail(null) }) { Icon(painterResource(R.drawable.i_arrow_back), "Zurück") }
-            Text(detail?.title ?: "Mein Verbrauch", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (detail != null) Text(detail.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            else Column(Modifier.weight(1f)) {
+                Text("Mein Verbrauch", fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                data?.let { PlacePicker(it.places, it.place, onPlace) }
+            }
             if (syncing) Box(Modifier.size(48.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
             else IconButton({ Sync.now(ctx) }) { Icon(painterResource(R.drawable.i_refresh), "Aktualisieren") }
         }
         val update by Updater.available.collectAsState()
         if (update != null) UpdateCard()
+        if (detail == null) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf(false to "Aktuell", true to "Statistik").forEachIndexed { i, (v, t) -> SegmentedButton(v == stats, { onStats(v) }, SegmentedButtonDefaults.itemShape(i, 2), icon = {}) { Text(t) } }
+        }
+        if (stats && detail == null) { StatsPage(kind, { kind = it }, onPlace); AdBanner(); Spacer(Modifier.height(12.dp)); return@Column }
         if (data?.empty == true) { Welcome(onTab); AdBanner(); Spacer(Modifier.height(12.dp)); return@Column }
         if (detail == null) data?.now?.let { NowCard(it) { onTab(2) } }
         if (detail == null && data != null) AdBanner()
@@ -125,10 +136,29 @@ fun UsageScreen(
                 Combined(data.kinds, period, data.prices)
                 KindList(data.kinds, period, data.stands, onDetail) { onTab(if (it == Kind.STROM) 2 else 1) }
             } else Detail(data.kinds.first { it.kind == detail }, period, data.stands[detail].orEmpty(), data.prices.takeIf { detail == Kind.STROM }.orEmpty())
+            if (detail != null && data.shares.size > 1) SharesCard(detail, data.shares, "Deine Zähler")
             data.month.filter { detail == null || it.kind == detail }.takeIf { it.isNotEmpty() }?.let { MonthCard(it, today) }
             data.outlook.filter { detail == null || it.kind == detail }.takeIf { it.isNotEmpty() }?.let { OutlookCard(it) }
         }
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+/** Gewählte Wohnung unter der Überschrift. */
+@Composable
+private fun PlacePicker(places: List<Place>, now: Place, onPlace: () -> Unit) {
+    val c = LocalPalette.current; val ctx = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Wohnung wechseln") { if (places.size > 1) open = true else onPlace() }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.i_home), null, Modifier.size(16.dp), tint = c.ink2); Text(now.name, Modifier.padding(start = 4.dp), color = c.ink2, fontSize = 14.sp, maxLines = 1)
+            Icon(painterResource(R.drawable.i_chevron_right), null, Modifier.size(16.dp), tint = c.ink2)
+        }
+        androidx.compose.material3.DropdownMenu(open, { open = false }) {
+            places.forEach { p -> androidx.compose.material3.DropdownMenuItem({ Text(p.name, fontWeight = if (p.uid == now.uid) FontWeight.Bold else FontWeight.Normal) }, { open = false; Settings(ctx).place = p.uid; Sync.refreshWidgets(ctx) }) }
+            HorizontalDivider(color = c.line)
+            androidx.compose.material3.DropdownMenuItem({ Text("Wohnung und Verträge") }, { open = false; onPlace() })
+        }
     }
 }
 
@@ -188,7 +218,7 @@ private fun Welcome(onTab: (Int) -> Unit) {
     val c = LocalPalette.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.hero).padding(24.dp), Arrangement.spacedBy(12.dp)) {
         Text("Womit möchtest du anfangen?", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        Text("Strom, Heizung und Wasser in einer App. Mit Kosten, Prognose und Widgets für den Startbildschirm.", color = Color(0xFFA9C4BD))
+        Text("Strom, Heizung und Wasser in einer App. Mit Kosten, Prognose und Widgets für den Startbildschirm.", color = LocalPalette.current.soft)
     }
     CardBox {
         listOf(

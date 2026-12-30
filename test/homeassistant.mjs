@@ -2,7 +2,7 @@
 import http from 'node:http'; import crypto from 'node:crypto'
 const H=3600e3
 // Nachgebautes Zählerheld-Konto: merkt sich Abrechnungen und schreibt mit, welchen Text die App erkannt hat
-let bills=[]
+let bills=[], data=new Map(), rev=0
 const srv=http.createServer((q,r)=>{ let b=''; q.on('data',d=>b+=d); q.on('end',()=>{
  const out=(c,o)=>{r.statusCode=c;r.setHeader('content-type','application/json');r.end(JSON.stringify(o))}, p=q.url.replace('/konto/',''), j=b?JSON.parse(b):{}
  if(!q.url.startsWith('/konto/')) return out(404,{})
@@ -11,6 +11,7 @@ const srv=http.createServer((q,r)=>{ let b=''; q.on('data',d=>b+=d); q.on('end',
  if(q.headers['x-zaehlerheld-token']!='1.x') return out(401,{})
  if(p=='read'){ console.log('erkannt',JSON.stringify(j.text)); const z=n=>{const m=j.text.split('\n').find(l=>l.startsWith(n)); const a=m&&m.match(/\d[\d.]*,\d\d/g); return a?Number(a.at(-1).replace('.','').replace(',','.')):0}
   return out(200,{bill:{from:'2023-01-01',to:'2023-12-31',items:{HEIZUNG:{cost:z('Heizkosten'),usage:null},WASSER:{cost:z('Kaltwasser'),usage:null},MUELL:{cost:z('Müll'),usage:null}},prepaid:null},credits:0}) }
+ if(p=='data'){ for(const i of j.items??[]) data.set(i.uid,{...i,rev:++rev}); const l=[...data.values()].filter(i=>i.rev>j.since).sort((a,b)=>a.rev-b.rev); console.log('Abgleich',j.items?.length,'->',l.length); return out(200,{epoch:'e',rev,more:false,items:l}) }
  if(j.bills) for(const n of j.bills){const i=bills.findIndex(x=>x.uid==n.uid); if(i<0) bills.push(n); else if(bills[i].updated<n.updated) bills[i]=n}
  out(200,{bills,credits:1}) }) })
 srv.on('upgrade',(q,s)=>{ console.log('verbunden',q.url)

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const Z = window.ZHK, root = document.getElementById('zhk-app'); if (!Z || !root) return;
-  let state = { bills: [], credits: 0, offer: null }, chosen = null;
+  let state = { bills: [], credits: 0, offer: null }, chosen = null, place = '';
 
   // Text landet immer als Text auf der Seite, nie als HTML.
   const el = (tag, attrs = {}, ...kids) => {
@@ -31,7 +31,9 @@
     return j;
   }
   const set = s => { state = s; };
-  const list = () => state.bills.filter(b => !b.deleted).sort((a, b) => b.from.localeCompare(a.from));
+  // Abrechnungen verschiedener Wohnungen lassen sich nicht vergleichen, deshalb zeigt die Seite immer nur eine.
+  const places = () => new Map(state.bills.filter(b => !b.deleted).sort((a, b) => a.updated - b.updated).map(b => [b.place || '', b.place ? b.placeName || 'Weitere Wohnung' : 'Mein Zuhause']).sort((a, b) => a[0].localeCompare(b[0])));
+  const list = () => state.bills.filter(b => !b.deleted && (b.place || '') === place).sort((a, b) => b.from.localeCompare(a.from));
 
   // Wie in der App (Bills.kt): ältere Abrechnung auf gleich viele Tage umrechnen
   function compare(n, o) {
@@ -45,8 +47,10 @@
   }
 
   function home(note) {
+    const homes = places(); if (!homes.has(place)) place = homes.size ? [...homes.keys()][0] : '';
     const bills = list(), b = bills.find(x => x.uid === chosen) || bills[0]; const out = [];
     if (note) out.push(el('p', { class: 'zhk-note', role: 'status' }, note));
+    if (homes.size > 1) out.push(el('label', { class: 'zhk-card' }, 'Wohnung ', el('select', { onchange: e => { place = e.target.value; chosen = null; home(); } }, [...homes].map(([k, n]) => el('option', { value: k, selected: k === place }, n)))));
     if (!b) out.push(el('section', { class: 'zhk-hero' }, el('h2', {}, 'Deine erste Abrechnung'), el('p', {}, 'Trage sie von Hand ein oder lies sie aus dem PDF aus. Ab der zweiten siehst du, was teurer geworden ist.')));
     else {
       const t = total(b), due = b.prepaid === null || b.prepaid === undefined ? null : t - b.prepaid;
@@ -136,7 +140,7 @@
       }
       const p = parse(pre.value); if (Number.isNaN(p)) return fail('Vorauszahlungen: Bitte nur Zahlen eintragen.');
       if (!Object.keys(items).length) return fail('Bitte trage mindestens einen Posten ein.'); if (!(to.value > from.value)) return fail('Das Ende muss nach dem Anfang liegen.');
-      await send({ uid: old ? old.uid : uuid(), updated: Date.now(), from: from.value, to: to.value, items, prepaid: p }, 'Gespeichert.');
+      await send({ uid: old ? old.uid : uuid(), updated: Date.now(), from: from.value, to: to.value, items, prepaid: p, ...(old ? old.place && { place: old.place, placeName: old.placeName } : place && { place, placeName: places().get(place) }) }, 'Gespeichert.');
     };
     const send = async (b, ok) => { try { set(await api('/bills', 'POST', { bills: [b] })); chosen = b.deleted ? null : b.uid; home(ok); scrollTo({ top: Math.max(0, root.getBoundingClientRect().top + scrollY - 120) }); } catch (e) { fail(e.message); } };
     root.replaceChildren(el('form', { class: 'zhk-card', onsubmit: save, novalidate: true }, el('h3', {}, old ? 'Abrechnung bearbeiten' : 'Neue Abrechnung'),

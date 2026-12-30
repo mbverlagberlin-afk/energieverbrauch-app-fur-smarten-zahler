@@ -21,11 +21,54 @@ enum class Provider(val title: String) {
     HOMEASSISTANT("Home Assistant")
 }
 
+/** Was der Zähler anzeigt und wie viele Basiseinheiten eine Einheit davon ist. */
+class MeterUnit(val unit: String, val title: String, val factor: Double)
+
+/**
+ * Zählerart. Die Namen stehen in der Datenbank und im Konto und dürfen sich nicht ändern.
+ * [counts] = false: steckt schon in einem anderen Zähler oder ist kein Verbrauch, zählt deshalb nicht zur Summe.
+ * [level] = true: Es wird der Vorrat abgelesen, Verbrauch ist, was davon fehlt.
+ */
+enum class Type(val kind: Kind, val title: String, val icon: Int, val units: List<MeterUnit>, val counts: Boolean = true, val level: Boolean = false, val hint: String? = null) {
+    STROM(Kind.STROM, "Strom", R.drawable.i_bolt, kwh),
+    SOLAR(Kind.STROM, "Solar", R.drawable.i_solar_power, kwh, counts = false, hint = "Für den Strom, den deine Anlage ins Netz abgibt. Er zählt nicht zu deinem Verbrauch."),
+    GAS(Kind.HEIZUNG, "Gas", R.drawable.i_gas_meter, listOf(MeterUnit("m³", "Gas m³", 10.0), MeterUnit("kWh", "kWh", 1.0))),
+    FERNWAERME(Kind.HEIZUNG, "Fernwärme", R.drawable.i_apartment, listOf(MeterUnit("MWh", "MWh", 1000.0), MeterUnit("kWh", "kWh", 1.0))),
+    WAERMEPUMPE(Kind.HEIZUNG, "Wärmepumpe", R.drawable.i_heat_pump, kwh, hint = "Für einen eigenen Stromzähler der Wärmepumpe. Läuft sie über den normalen Stromzähler, ist ihr Verbrauch dort schon dabei."),
+    HEIZUNG(Kind.HEIZUNG, "Wärmezähler", R.drawable.i_local_fire_department, listOf(MeterUnit("kWh", "kWh", 1.0), MeterUnit("MWh", "MWh", 1000.0))),
+    OEL(Kind.HEIZUNG, "Öl", R.drawable.i_oil_barrel, listOf(MeterUnit("Liter", "Liter", 10.0)), level = true, hint = "Trage ein, wie viel im Tank ist. Lies beim Auffüllen einmal davor und einmal danach ab."),
+    PELLETS(Kind.HEIZUNG, "Pellets", R.drawable.i_fireplace, listOf(MeterUnit("kg", "kg", 4.8)), level = true, hint = "Trage ein, wie viel im Lager ist. Lies beim Auffüllen einmal davor und einmal danach ab."),
+    KALTWASSER(Kind.WASSER, "Kaltwasser", R.drawable.i_water_drop, m3),
+    WARMWASSER(Kind.WASSER, "Warmwasser", R.drawable.i_shower, m3),
+    GARTEN(Kind.WASSER, "Gartenwasser", R.drawable.i_yard, m3, counts = false, hint = "Für den Abzugszähler im Garten. Das Wasser ist im Hauptzähler schon dabei und zählt deshalb nicht doppelt.");
+
+    /** Zieht Euro je Einheit von den Kosten ab: Einspeisevergütung oder gespartes Abwasser. */
+    val creditTitle get() = when (this) { SOLAR -> "Vergütung"; GARTEN -> "Abwasserpreis"; else -> null }
+
+    companion object {
+        fun of(k: Kind) = when (k) { Kind.STROM -> STROM; Kind.HEIZUNG -> HEIZUNG; Kind.WASSER -> KALTWASSER }
+        fun find(name: String?) = entries.firstOrNull { it.name == name }
+    }
+}
+private val kwh = listOf(MeterUnit("kWh", "kWh", 1.0))
+private val m3 = listOf(MeterUnit("m³", "m³", 1.0))
+
+/** Eine Wohnung oder ein Haus. [HOME] gibt es immer, auf allen Geräten mit derselben Kennung. */
+data class Place(val uid: String, val name: String, val area: Double? = null, val region: String? = null) {
+    companion object { const val HOME = "haupt" }
+}
+
 /** Zählerwert × [factor] = Wert in der Basiseinheit (z. B. Gas: m³ × 10 = kWh). */
 data class Meter(
     val id: Long, val kind: Kind, val name: String, val unit: String, val factor: Double,
-    val connectionId: Long?, val remoteId: String?
-) { val manual get() = connectionId == null }
+    val connectionId: Long?, val remoteId: String?, val type: Type = Type.of(kind), val place: String = Place.HOME,
+    /** Kennung für den Abgleich zwischen Geräten. */
+    val uid: String = "", val credit: Double = 0.0
+) {
+    val manual get() = connectionId == null && remoteId == null
+    /** Gehört zu einer Verbindung auf einem anderen Gerät, die Werte kommen über das Konto. */
+    val shared get() = connectionId == null && remoteId != null
+}
 
 data class Connection(val id: Long, val provider: Provider, val label: String, val secret: String)
 data class CounterReading(val id: Long, val meterId: Long, val ts: Long, val value: Double)

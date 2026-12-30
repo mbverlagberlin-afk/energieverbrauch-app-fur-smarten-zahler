@@ -85,6 +85,27 @@ object Account {
         }
     }
 
+    /** Zählerdaten auf allen Geräten, nur nach ausdrücklichem Einschalten. Gibt wie [sync] eine Meldung zurück, wenn etwas nicht geklappt hat. */
+    suspend fun devices(ctx: Context): String? = withContext(Dispatchers.IO) {
+        if (!Settings(ctx).devices) return@withContext null
+        lock.withLock {
+            try { Devices.sync(ctx) { request(ctx, "data", "POST", it) }; null }
+            catch (e: ProviderException) { e.message }
+            catch (e: Refused) {
+                // Auf einem anderen Gerät wurden die Zählerdaten im Konto gelöscht. Hier bleibt alles, geht aber nicht von selbst wieder hinaus.
+                if (e.code == "zhk_off") { Settings(ctx).devices = false; Devices.forget(ctx) }
+                e.message
+            } catch (e: JSONException) { "Das Konto hat eine unerwartete Antwort geschickt." }
+        }
+    }
+    /** Schaltet den Abgleich ein. Gehört der gemerkte Stand zu einem anderen Konto, beginnt er von vorn. */
+    suspend fun enableDevices(ctx: Context): String? {
+        withContext(Dispatchers.IO) { val s = Settings(ctx); if (s.devicesMail != s.accountMail) { Devices.forget(ctx); s.devicesMail = s.accountMail }; s.devices = true }
+        return devices(ctx)
+    }
+    /** Löscht die Zählerdaten im Konto. Auf den Geräten bleibt alles. */
+    suspend fun clearDevices(ctx: Context) = withContext(Dispatchers.IO) { lock.withLock { request(ctx, "data", "DELETE"); Settings(ctx).devices = false; Devices.forget(ctx) } }
+
     class Banner(val ad: Int, val label: String, val title: String, val url: String, val page: String)
 
     /** Links und Banner kommen nur von der eigenen Webseite. Auch die Banner der Firmen laufen über sie. */

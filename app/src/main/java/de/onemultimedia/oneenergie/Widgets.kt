@@ -53,11 +53,16 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import java.time.LocalDate
 
-private fun both(day: Palette.() -> androidx.compose.ui.graphics.Color) = ColorProvider(day = LightPalette.day(), night = DarkPalette.day())
-private val bg = both { card }
-private val chip = both { track }
-private val ink = both { ink }
-private val ink2 = both { ink2 }
+/** Farben wie in der App, je nach Einstellung immer hell, immer dunkel oder wie das Handy. */
+@Composable
+private fun both(day: Palette.() -> androidx.compose.ui.graphics.Color): ColorProvider {
+    val s = Settings(LocalContext.current); val c = s.colors
+    return ColorProvider(day = c.palette(s.mode == Mode.DUNKEL).day(), night = c.palette(s.mode != Mode.HELL).day())
+}
+private val bg @Composable get() = both { card }
+private val chip @Composable get() = both { track }
+private val ink @Composable get() = both { ink }
+private val ink2 @Composable get() = both { ink2 }
 
 private val periodKey = stringPreferencesKey("zeitraum")
 private val periodParam = ActionParameters.Key<String>("zeitraum")
@@ -74,8 +79,8 @@ class Refresh : ActionCallback {
 }
 
 @Composable
-private fun T(s: String, size: TextUnit, color: ColorProvider = ink, bold: Boolean = false, mod: GlanceModifier = GlanceModifier) =
-    Text(s, mod, TextStyle(color = color, fontSize = size, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal), maxLines = 1)
+private fun T(s: String, size: TextUnit, color: ColorProvider? = null, bold: Boolean = false, mod: GlanceModifier = GlanceModifier) =
+    Text(s, mod, TextStyle(color = color ?: ink, fontSize = size, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal), maxLines = 1)
 
 @Composable
 private fun KindIcon(k: Kind) = Image(ImageProvider(k.icon), null, GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(both { of(k) }))
@@ -85,6 +90,7 @@ private fun RefreshButton() = Box(GlanceModifier.size(40.dp).clickable(actionRun
     Image(ImageProvider(R.drawable.i_refresh), "Aktualisieren", GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(ink2))
 }
 
+@Composable
 private fun GlanceModifier.frame() = fillMaxSize().appWidgetBackground().background(bg).cornerRadius(22.dp).clickable(actionStartActivity<MainActivity>())
 
 class OverviewWidget : GlanceAppWidget() {
@@ -135,7 +141,7 @@ internal fun KindContent(kind: Kind) {
     val ctx = LocalContext.current
     val today = LocalDate.now()
     val db = Db.get(ctx)
-    val meters = db.meters().filter { it.kind == kind }
+    val meters = db.here(kind)
     val sums = HashMap<LocalDate, Double>()
     meters.forEach { m -> db.days(m, today.minusDays(6), today).forEach { (d, v) -> sums.merge(d, v, Double::plus) } }
     // Ohne Wert für heute (z. B. von Hand abgelesen) den jüngsten Tag zeigen und auch so benennen.
@@ -156,7 +162,7 @@ internal fun KindContent(kind: Kind) {
         val w = (size.width.value - 28).coerceAtLeast(60f); val h = (size.height.value - 122)
         if (h >= 20) {
             val night = ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
-            val pal = if (night) DarkPalette else LightPalette
+            val set = Settings(ctx); val pal = set.colors.palette(when (set.mode) { Mode.HANDY -> night; Mode.HELL -> false; Mode.DUNKEL -> true })
             val bmp = bars((6L downTo 0).map { sums[today.minusDays(it)] }, w, minOf(h, 120f), ctx.resources.displayMetrics.density, pal.of(kind).toArgb(), pal.track.toArgb())
             Image(ImageProvider(bmp), "Verbrauch der letzten 7 Tage", GlanceModifier.width(w.dp).height(minOf(h, 120f).dp), contentScale = ContentScale.FillBounds)
         }
