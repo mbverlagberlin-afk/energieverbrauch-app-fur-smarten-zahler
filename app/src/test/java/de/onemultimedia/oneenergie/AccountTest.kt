@@ -85,6 +85,7 @@ class AccountTest {
         Db.reset(); ctx.deleteDatabase("energie.db")
         val f = ctx.getDatabasePath("energie.db").apply { parentFile!!.mkdirs() }
         SQLiteDatabase.openOrCreateDatabase(f, null).use { d ->
+            d.execSQL("CREATE TABLE meters(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, name TEXT NOT NULL, unit TEXT NOT NULL, factor REAL NOT NULL, connection_id INTEGER, remote_id TEXT)"); d.execSQL("CREATE TABLE readings(id INTEGER PRIMARY KEY AUTOINCREMENT, meter_id INTEGER NOT NULL, ts INTEGER NOT NULL, value REAL NOT NULL)")
             d.execSQL("CREATE TABLE bills(id INTEGER PRIMARY KEY AUTOINCREMENT, start INTEGER NOT NULL, data TEXT NOT NULL)")
             for (y in 2023..2024) d.execSQL("INSERT INTO bills(start,data) VALUES(?,?)", arrayOf<Any>(LocalDate.of(y, 1, 1).toEpochDay(), bill(y, 90.0).json()))
             d.version = 3

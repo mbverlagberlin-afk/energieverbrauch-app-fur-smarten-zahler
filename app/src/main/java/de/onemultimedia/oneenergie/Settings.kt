@@ -14,6 +14,10 @@ import javax.crypto.spec.GCMParameterSpec
 /** Preise in Euro je Basiseinheit und Euro je Monat. */
 data class Price(val perUnit: Double, val basePerMonth: Double)
 
+class Household(val house: Boolean, val area: Double, val people: Int, val electricWater: Boolean)
+enum class Look(val title: String) { HELL("Hell"), SYSTEM("System"), DUNKEL("Dunkel") }
+enum class Remind(val title: String, val days: Int) { AUS("Aus", 0), WOCHE("Wöchentlich", 7), MONAT("Monatlich", 30), QUARTAL("Alle 3 Monate", 91) }
+
 class Settings(ctx: Context) {
     private val p = ctx.applicationContext.getSharedPreferences("einstellungen", Context.MODE_PRIVATE)
 
@@ -105,6 +109,38 @@ class Settings(ctx: Context) {
         get() = p.getInt("konto_guthaben", 0)
         set(v) = p.edit().putInt("konto_guthaben", v).apply()
     fun setAccount(sealed: String?, mail: String?) { p.edit().putString("konto", sealed).putString("konto_mail", mail).remove("konto_guthaben").apply(); Db.changed() }
+
+    /** Monatlicher Abschlag in Euro, null ohne Angabe. */
+    fun advance(k: Kind): Double? = p.getString("abschlag_$k", null)?.toDoubleOrNull()?.takeIf { it > 0 }
+    fun setAdvance(k: Kind, v: Double?) { p.edit().apply { if (v == null || v <= 0) remove("abschlag_$k") else putString("abschlag_$k", "$v") }.apply(); Db.changed() }
+
+    var household: Household
+        get() = Household(p.getBoolean("haus_haus", false), p.getString("haus_flaeche", null)?.toDoubleOrNull() ?: 0.0, p.getInt("haus_personen", 0), p.getBoolean("haus_warmwasser", false))
+        set(v) { p.edit().putBoolean("haus_haus", v.house).putString("haus_flaeche", "${v.area}").putInt("haus_personen", v.people).putBoolean("haus_warmwasser", v.electricWater).apply(); Db.changed() }
+
+    var look: Look
+        get() = Look.entries.firstOrNull { it.name == p.getString("darstellung", null) } ?: Look.SYSTEM
+        set(v) { p.edit().putString("darstellung", v.name).apply(); Db.changed() }
+    var remind: Remind
+        get() = Remind.entries.firstOrNull { it.name == p.getString("erinnerung", null) } ?: Remind.AUS
+        set(v) { p.edit().putString("erinnerung", v.name).remove("erinnert").apply(); Db.changed() }
+    var reminded: Long
+        get() = p.getLong("erinnert", 0)
+        set(v) = p.edit().putLong("erinnert", v).apply()
+
+    /** Was in die Sicherung gehört. Zugangsdaten und Abrufstände bleiben draußen. */
+    private fun saved(key: String) = listOf("preis_", "grund_", "tarif_", "dyn_", "abschlag_", "haus_").any(key::startsWith) || key == "boerse"
+    fun export(): org.json.JSONObject = org.json.JSONObject().apply { p.all.filterKeys(::saved).forEach { (k, v) -> put(k, v) } }
+    fun import(o: org.json.JSONObject) {
+        val e = p.edit(); p.all.keys.filter(::saved).forEach { e.remove(it) }
+        for (k in o.keys()) if (saved(k)) when (k) {
+            "boerse", "haus_haus", "haus_warmwasser" -> e.putBoolean(k, o.getBoolean(k))
+            "haus_personen" -> e.putInt(k, o.getInt(k).coerceIn(0, 20))
+            "dyn_seit" -> e.putString(k, LocalDate.parse(o.getString(k)).toString())
+            else -> e.putString(k, o.getString(k))
+        }
+        e.apply()
+    }
 
     fun lastSync(connectionId: Long) = p.getLong("sync_$connectionId", 0)
     fun error(connectionId: Long): String? = p.getString("fehler_$connectionId", null)

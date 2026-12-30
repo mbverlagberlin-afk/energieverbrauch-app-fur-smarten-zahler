@@ -24,11 +24,17 @@ enum class Provider(val title: String) {
 /** Zählerwert × [factor] = Wert in der Basiseinheit (z. B. Gas: m³ × 10 = kWh). */
 data class Meter(
     val id: Long, val kind: Kind, val name: String, val unit: String, val factor: Double,
-    val connectionId: Long?, val remoteId: String?
+    val connectionId: Long?, val remoteId: String?,
+    /** Steht auf dem Zähler. */
+    val number: String = "", val room: Long? = null,
+    /** Ausgebaut: zählt in der Vergangenheit weiter mit, aber nicht mehr in Prognosen. */
+    val old: Boolean = false
 ) { val manual get() = connectionId == null }
 
+data class Room(val id: Long, val name: String)
+
 data class Connection(val id: Long, val provider: Provider, val label: String, val secret: String)
-data class CounterReading(val id: Long, val meterId: Long, val ts: Long, val value: Double)
+data class CounterReading(val id: Long, val meterId: Long, val ts: Long, val value: Double, val note: String = "", val sent: Boolean = false)
 
 enum class Period(val title: String) {
     TAG("Tag"), WOCHE("Woche"), MONAT("Monat"), JAHR("Jahr");

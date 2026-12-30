@@ -79,7 +79,7 @@ fun <T> loaded(vararg keys: Any?, block: (android.content.Context) -> T): T? {
 
 @Composable
 fun UsageScreen(
-    detail: Kind?, period: Period, anchor: LocalDate, onDetail: (Kind?) -> Unit, onPeriod: (Period) -> Unit, onDay: (LocalDate) -> Unit, onTab: (Int) -> Unit
+    detail: Kind?, period: Period, anchor: LocalDate, onDetail: (Kind?) -> Unit, onPeriod: (Period) -> Unit, onDay: (LocalDate) -> Unit, onOpen: (Route) -> Unit
 ) {
     val c = LocalPalette.current
     val ctx = LocalContext.current
@@ -89,7 +89,7 @@ fun UsageScreen(
         Usage(
             Kind.entries.map { Stats.summary(x, it, period, anchor) }, meters.isEmpty(),
             db.connections().mapNotNull { con -> s.error(con.id)?.let { "${con.provider.title}: $it" } }, NowCalc.load(x),
-            Kind.entries.associateWith { k -> stands(x, meters.filter { it.kind == k }) }, Kind.entries.mapNotNull { Stats.month(x, it) }, Kind.entries.mapNotNull { Stats.outlook(x, it) },
+            Kind.entries.associateWith { k -> stands(x, meters.filter { it.kind == k && !it.old }) }, Kind.entries.mapNotNull { Stats.month(x, it) }, Kind.entries.mapNotNull { Stats.outlook(x, it) },
             if (period == Period.TAG && meters.any { it.kind == Kind.STROM }) NowCalc.prices(x, anchor) else emptyList()
         )
     }
@@ -105,8 +105,8 @@ fun UsageScreen(
         }
         val update by Updater.available.collectAsState()
         if (update != null) UpdateCard()
-        if (data?.empty == true) { Welcome(onTab); AdBanner(); Spacer(Modifier.height(12.dp)); return@Column }
-        if (detail == null) data?.now?.let { NowCard(it) { onTab(2) } }
+        if (data?.empty == true) { Welcome(onOpen); AdBanner(); Spacer(Modifier.height(12.dp)); return@Column }
+        if (detail == null) data?.now?.let { NowCard(it) { onOpen(Route.TARIFE) } }
         if (detail == null && data != null) AdBanner()
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             Period.entries.forEachIndexed { i, p ->
@@ -123,7 +123,7 @@ fun UsageScreen(
         if (data != null) {
             if (detail == null) {
                 Combined(data.kinds, period, data.prices)
-                KindList(data.kinds, period, data.stands, onDetail) { onTab(if (it == Kind.STROM) 2 else 1) }
+                KindList(data.kinds, period, data.stands, onDetail) { onOpen(if (it == Kind.STROM) Route.SMART else Route.ZAEHLER) }
             } else Detail(data.kinds.first { it.kind == detail }, period, data.stands[detail].orEmpty(), data.prices.takeIf { detail == Kind.STROM }.orEmpty())
             data.month.filter { detail == null || it.kind == detail }.takeIf { it.isNotEmpty() }?.let { MonthCard(it, today) }
             data.outlook.filter { detail == null || it.kind == detail }.takeIf { it.isNotEmpty() }?.let { OutlookCard(it) }
@@ -179,12 +179,14 @@ private fun OutlookCard(list: List<Outlook>) {
                 }
             }
         }
-        if (list.any { it.cost != null }) Text("Vergleiche den Betrag im Monat mit deinem Abschlag. Gerechnet mit deinem heutigen Preis.", color = c.ink2, fontSize = 13.sp)
+        val s = Settings(LocalContext.current)
+        list.forEach { o -> balance(o, s.advance(o.kind))?.let { Text("${o.kind.title}: $it", fontSize = 14.sp) } }
+        if (list.any { it.cost != null }) Text((if (list.any { it.cost != null && s.advance(it.kind) == null }) "Vergleiche den Betrag im Monat mit deinem Abschlag. " else "") + "Gerechnet mit deinem heutigen Preis.", color = c.ink2, fontSize = 13.sp)
     }
 }
 
 @Composable
-private fun Welcome(onTab: (Int) -> Unit) {
+private fun Welcome(onOpen: (Route) -> Unit) {
     val c = LocalPalette.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.hero).padding(24.dp), Arrangement.spacedBy(12.dp)) {
         Text("Womit möchtest du anfangen?", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
@@ -202,8 +204,8 @@ private fun Welcome(onTab: (Int) -> Unit) {
             }
         }
     }
-    Button({ onTab(2) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Stromzähler verbinden") }
-    OutlinedButton({ onTab(1) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Zähler von Hand ablesen") }
+    Button({ onOpen(Route.SMART) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Stromzähler verbinden") }
+    OutlinedButton({ onOpen(Route.ZAEHLER) }, Modifier.fillMaxWidth().height(48.dp)) { Text("Zähler von Hand ablesen") }
 }
 
 @Composable

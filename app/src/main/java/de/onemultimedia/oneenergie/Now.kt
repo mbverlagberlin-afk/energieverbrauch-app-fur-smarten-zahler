@@ -6,7 +6,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 /** Zählerstand mit Zeitpunkt, in der Einheit, die auf dem Zähler steht. */
-class Stand(val name: String, val value: Double, val unit: String, val ts: Long) {
+class Stand(val name: String, val value: Double, val unit: String, val ts: Long, val id: Long = 0) {
     val time: String get() = java.time.Instant.ofEpochSecond(ts).atZone(zone).let {
         if (it.toLocalDate() == java.time.LocalDate.now()) it.format(de("HH:mm:ss")) + " Uhr" else it.format(de("d. MMM, HH:mm")) + " Uhr"
     }
@@ -15,7 +15,7 @@ class Stand(val name: String, val value: Double, val unit: String, val ts: Long)
 /** Vom Anbieter gemeldet oder zuletzt selbst abgelesen, das Neuere gewinnt. */
 fun stands(ctx: Context, meters: List<Meter>): List<Stand> = meters.mapNotNull { m ->
     val read = Db.get(ctx).readings(m.id).lastOrNull()?.let { it.value to it.ts }
-    listOfNotNull(Settings(ctx).counter(m.id), read).maxByOrNull { it.second }?.let { (v, t) -> Stand(m.name, v, m.unit, t) }
+    listOfNotNull(Settings(ctx).counter(m.id), read).maxByOrNull { it.second }?.let { (v, t) -> Stand(m.name, v, m.unit, t, m.id) }
 }
 
 class PriceHour(val hour: Int, val eur: Double, val level: Level, val current: Boolean)
@@ -102,7 +102,7 @@ object NowCalc {
 
     fun load(ctx: Context, now: LocalDateTime = LocalDateTime.now()): Now? {
         val db = Db.get(ctx); val s = Settings(ctx)
-        val meters = db.meters().filter { it.kind == Kind.STROM }
+        val meters = db.meters().filter { it.kind == Kind.STROM && !it.old }
         if (meters.isEmpty()) return null
         val today = now.toLocalDate(); val sec = now.atZone(zone).toEpochSecond()
         val dynamic = s.isDynamic(today)

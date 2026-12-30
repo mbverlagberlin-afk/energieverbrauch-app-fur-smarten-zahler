@@ -26,6 +26,16 @@ Solange die App offen ist, fragt sie Leistung und Zählerstand alle 15 Sekunden 
 Laufender Monat: gemessene Tage zählen wie gemessen, die übrigen mit dem Schnitt der letzten 28 Tage (Heizung: jüngste 14 Werte). Unter sieben Werten zeigt sie nichts an.
 Zwölf Monate: mit einem ganzen Jahr an Werten wie im letzten Jahr, sonst nach den letzten zwei Monaten.
 
+Nach einem Zählertausch setzt der einzige aktive Zähler die Reihe der ausgebauten fort.
+
+## Seiten (`MainActivity.kt`)
+`Route` nennt alle Seiten samt übergeordnetem Reiter: Übersicht, Zähler, Statistik, Zuhause (Tarife und Abschlag, Nebenkosten, Aktivitäten, Räume, Haushalt) und Mehr (Smarte Zähler, Erinnerung, Sicherung, Konto, Darstellung, Tipps, Hilfe).
+
+- Statistik (`StatsUi.kt`): zwölf Monate mit Vorjahr, Jahre als Raster nach Verbrauch am Tag, Einordnung mit Richtwerten (`Typical` in `Home.kt`: Stromspiegel von co2online ohne elektrisches Warmwasser, Wasser BDEW 2024).
+- Aktivitäten (`Home.kt`): Zählerstand davor und danach, Kosten ohne Grundpreis, mit dynamischem Tarif nach den Börsenpreisen dieser Zeit.
+- Erinnerung (`Reminder.kt`): nur für Zähler, die von Hand abgelesen werden, tagsüber und höchstens einmal in der Woche.
+- Sicherung (`Backup` in `Home.kt`): eine JSON-Datei ohne Zugangsdaten. Einspielen ersetzt alles außer den Abrechnungen, bei einer beschädigten Datei bleibt alles unverändert. Neu verbundene Zähler finden über ihre Kennung zu den alten Werten zurück (`Db.adopt`).
+
 ## Tarife (`Tariffs.kt`)
 Preise für Berlin zum Auswählen, mit Stichtagen: Ändert sich ein Preis, kommt ein weiterer `Step` dazu, dann bleiben alte Kosten richtig. `checked` ist der Tag der letzten Prüfung.
 Quellen: GASAG-Preisblatt, BEW-Preisblatt Stadtwärme Klassik Plus, Berliner Wasserbetriebe, Berliner Stadtwerke (auch für den Grundversorger Vattenfall), Tibber, Stromnetz Berlin, Übertragungsnetzbetreiber.

@@ -26,7 +26,7 @@ import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
 class App : Application() {
-    override fun onCreate() { super.onCreate(); Sync.schedule(this) }
+    override fun onCreate() { super.onCreate(); Sync.schedule(this); Reminder.schedule(this) }
 }
 
 object Sync {

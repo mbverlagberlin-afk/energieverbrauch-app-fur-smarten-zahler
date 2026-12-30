@@ -61,19 +61,14 @@ fun SettingsScreen() {
     val data = loaded { Db.get(it).connections() to Db.get(it).meters() }
     var connecting by remember { mutableStateOf<Pair<Provider, Long?>?>(null) }
     var deleting by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) scope.launch { message = withContext(Dispatchers.IO) { exportCsv(ctx, uri) } }
-    }
-    var picking by remember { mutableStateOf<Kind?>(null) }
-    picking?.let { k -> TariffPage(k) { picking = null }; return }
     connecting?.let { (p, id) -> ConnectPage(p, id) { connecting = null }; return }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
-        Title("Einstellungen")
+        Title("Smarte Zähler")
         val (connections, meters) = data ?: return@Column
         val s = Settings(ctx)
         CardBox {
-            Text("Smarte Zähler", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Verbunden", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            if (connections.isEmpty()) Text("Noch kein Anbieter verbunden.", color = c.ink2, fontSize = 14.sp)
             connections.forEach { con ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -101,25 +96,7 @@ fun SettingsScreen() {
                 }
             }
         }
-        TariffCard(s) { picking = it }
-        if (meters.any { it.kind == Kind.STROM }) Exchange(s)
-        val manual = meters.filter { it.manual }
-        if (manual.isNotEmpty()) CardBox {
-            Text("Von Hand abgelesene Zähler", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            manual.forEach { m ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    KindTile(m.kind)
-                    Text("${m.name} (${m.unit})", Modifier.padding(start = 12.dp).weight(1f))
-                    IconButton({ deleting = "„${m.name}“ mit allen Ablesungen löschen?" to { Db.get(ctx).deleteMeter(m.id) } }) { Icon(painterResource(R.drawable.i_delete), "Zähler löschen", tint = c.ink2) }
-                }
-            }
-        }
-        if (meters.isNotEmpty()) OutlinedButton({ export.launch("Zaehlerheld-${LocalDate.now()}.csv") }, Modifier.fillMaxWidth()) {
-            Icon(painterResource(R.drawable.i_download), null, Modifier.size(20.dp)); Text(" Tageswerte als Tabelle speichern (CSV)")
-        }
-        message?.let { Text(it, color = c.ink2) }
-        UpdateCard()
-        Text("Deine Daten bleiben auf dem Handy und in deiner Android-Sicherung. Nur mit einem Zählerheld-Konto werden deine Nebenkostenabrechnungen mit unserer Webseite abgeglichen. Zugangsdaten werden verschlüsselt gespeichert und nur an den jeweiligen Anbieter geschickt.", color = c.ink2, fontSize = 13.sp)
+        Text("Zugangsdaten werden verschlüsselt gespeichert und nur an den jeweiligen Anbieter geschickt.", color = c.ink2, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
     }
     deleting?.let { (q, action) ->
@@ -130,7 +107,7 @@ fun SettingsScreen() {
 }
 
 @Composable
-private fun Exchange(s: Settings) {
+fun Exchange(s: Settings) {
     val ctx = LocalContext.current; val c = LocalPalette.current
     val dynamic = s.dynamicSince
     var show by remember { mutableStateOf(s.boerse) }
@@ -143,12 +120,6 @@ private fun Exchange(s: Settings) {
         Text("Preise für Deutschland. Daten: Bundesnetzagentur | SMARD.de (CC BY 4.0), abgerufen über Energy-Charts, ersatzweise aWATTar.", color = c.ink2, fontSize = 13.sp)
     }
 }
-
-@Composable
-private fun Toggle(text: String, on: Boolean, set: (Boolean) -> Unit) =
-    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = set), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f)); Switch(on, null)
-    }
 
 @Composable
 private fun ConnectPage(p: Provider, existing: Long?, onClose: () -> Unit) {
@@ -173,7 +144,7 @@ private fun ConnectPage(p: Provider, existing: Long?, onClose: () -> Unit) {
                 val id = db.addConnection(p, label, sealed)
                 found.orEmpty().filter { it.id in list }.forEach { m ->
                     val k = list.getValue(m.id)
-                    db.addMeter(k, m.name, m.unit, if (k == Kind.HEIZUNG && m.unit == "m³") 10.0 else 1.0, id, m.id)
+                    if (!db.adopt(k, m.unit, m.id, id)) db.addMeter(k, m.name, m.unit, if (k == Kind.HEIZUNG && m.unit == "m³") 10.0 else 1.0, id, m.id)
                 }
             }
         }
@@ -224,7 +195,7 @@ private fun ConnectPage(p: Provider, existing: Long?, onClose: () -> Unit) {
     }
 }
 
-private fun exportCsv(ctx: Context, uri: Uri): String = try {
+fun exportCsv(ctx: Context, uri: Uri): String = try {
     val db = Db.get(ctx); val meters = db.meters(); val today = LocalDate.now()
     val per = meters.map { db.days(it, LocalDate.of(2000, 1, 1), today) }
     val out = ctx.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException()
@@ -238,7 +209,7 @@ private fun exportCsv(ctx: Context, uri: Uri): String = try {
     "Tabelle gespeichert."
 } catch (e: java.io.IOException) { "Die Tabelle konnte nicht gespeichert werden." }
 
-/** Auf der Übersicht nur sichtbar, wenn es eine neue Version gibt; in den Einstellungen immer. */
+/** Auf der Übersicht nur sichtbar, wenn es eine neue Version gibt; unter „Mehr“ immer. */
 @Composable
 fun UpdateCard() {
     val ctx = LocalContext.current; val c = LocalPalette.current

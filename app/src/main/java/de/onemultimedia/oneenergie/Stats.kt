@@ -3,6 +3,7 @@ package de.onemultimedia.oneenergie
 import android.content.Context
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 
 /**
@@ -46,14 +47,17 @@ class Outlook(val kind: Kind, val total: Double?, val cost: Double?, val basis: 
 /** Vorläufiger Verbrauch des laufenden Monats bis zum Monatsende, [soFar] ist davon schon gemessen. Ohne [total] fehlen Werte. */
 class MonthOutlook(val kind: Kind, val soFar: Double?, val total: Double?, val cost: Double?)
 
+/** Ein Kalendermonat. [complete], wenn jeder Tag einen Wert hat; nur dann ist er mit anderen vergleichbar. */
+class MonthValue(val month: YearMonth, val value: Double, val cost: Double?, val days: Int, val complete: Boolean)
+
 object Stats {
     /** Mit einem ganzen Jahr an Werten zählt das letzte Jahr, sonst der Schnitt der letzten zwei Monate. Heizung schwankt dafür zu stark mit der Jahreszeit. */
     fun outlook(ctx: Context, kind: Kind, today: LocalDate = LocalDate.now()): Outlook? {
         val db = Db.get(ctx); val meters = db.meters().filter { it.kind == kind }
-        if (meters.isEmpty()) return null
+        if (meters.none { !it.old }) return null
         var total = 0.0; var year = true
-        for (m in meters) {
-            val d = db.days(m, today.minusDays(365), today.minusDays(1))
+        for (g in groups(meters)) {
+            val d = days(db, g, today.minusDays(365), today.minusDays(1))
             val near = d.filterKeys { it >= today.minusDays(60) }.values
             total += when {
                 d.size >= 330 -> d.values.average() * 365
@@ -68,6 +72,38 @@ object Stats {
         return Outlook(kind, total, unit?.let { it * total + s.base(kind, today) * 12 }, if (year) "wie im letzten Jahr" else "nach den letzten Wochen")
     }
 
+    /** Gibt es nur einen aktiven Zähler, setzt er die Reihe seiner ausgebauten Vorgänger fort. */
+    private fun groups(meters: List<Meter>): List<List<Meter>> = meters.filter { !it.old }.let { a -> if (a.size == 1) listOf(meters) else a.map { listOf(it) } }
+    private fun days(db: Db, g: List<Meter>, from: LocalDate, to: LocalDate): Map<LocalDate, Double> =
+        HashMap<LocalDate, Double>().also { out -> g.forEach { m -> db.days(m, from, to).forEach { (d, v) -> out.merge(d, v, Double::plus) } } }
+
+    /** Alle Monate mit Werten, älteste zuerst. */
+    fun months(ctx: Context, kind: Kind, today: LocalDate = LocalDate.now()): List<MonthValue> {
+        val db = Db.get(ctx); val meters = db.meters().filter { it.kind == kind }
+        val price = meanPrice(db, Settings(ctx), today)
+        return days(db, meters, LocalDate.of(1990, 1, 1), today).entries.groupBy { YearMonth.from(it.key) }.toSortedMap().map { (ym, l) ->
+            val m = l.associate { it.key to it.value }
+            MonthValue(ym, m.values.sum(), cost(ctx, kind, m, meters, price), m.size, m.size == ym.lengthOfMonth() && ym != YearMonth.from(today))
+        }
+    }
+
+    /** Dieses Jahr bis gestern gegen dieselben Tage im Vorjahr. Null, wenn im Vorjahr Tage fehlen. */
+    fun yearToDate(ctx: Context, kind: Kind, today: LocalDate = LocalDate.now()): Pair<Double, Double>? {
+        val db = Db.get(ctx); val meters = db.meters().filter { it.kind == kind }; val end = today.minusDays(1)
+        val now = days(db, meters, today.withDayOfYear(1), end)
+        if (now.size < 28) return null
+        val before = days(db, meters, today.withDayOfYear(1).minusYears(1), end.minusYears(1))
+        var a = 0.0; var b = 0.0
+        for ((d, v) in now) { if (d.monthValue == 2 && d.dayOfMonth == 29) continue; a += v; b += before[d.minusYears(1)] ?: return null }
+        return if (b > 0) a to b else null
+    }
+
+    /** Verbrauch der letzten 365 Tage, wenn fast alle Tage bekannt sind. */
+    fun lastYear(ctx: Context, kind: Kind, today: LocalDate = LocalDate.now()): Double? {
+        val db = Db.get(ctx)
+        return days(db, db.meters().filter { it.kind == kind }, today.minusDays(365), today.minusDays(1)).takeIf { it.size >= 330 }?.let { it.values.average() * 365 }
+    }
+
     /** Durchschnittlicher Endpreis der letzten 30 Tage mit dynamischem Tarif. */
     private fun meanPrice(db: Db, s: Settings, today: LocalDate): Double? =
         db.prices(today.minusDays(30).startSec(), today.plusDays(1).startSec()).takeIf { it.isNotEmpty() }?.let { l -> s.endPrice(l.map { it.eur }.average(), today) }
@@ -78,11 +114,14 @@ object Stats {
      */
     fun month(ctx: Context, kind: Kind, today: LocalDate = LocalDate.now()): MonthOutlook? {
         val db = Db.get(ctx); val meters = db.meters().filter { it.kind == kind }
-        if (meters.isEmpty()) return null
+        if (meters.none { !it.old }) return null
         val (from, to) = Period.MONAT.range(today)
         val days = HashMap<LocalDate, Double>(); var soFar: Double? = null; var enough = true
-        for (m in meters) {
-            val d = db.days(m, minOf(from, today.minusDays(28)), today)
+        val groups = groups(meters)
+        // Ausgebaute Zähler ohne eindeutigen Nachfolger zählen nur mit dem, was sie gemessen haben.
+        for (m in meters.filter { it.old && groups.none { g -> it in g } }) db.days(m, from, today).takeIf { it.isNotEmpty() }?.let { soFar = (soFar ?: 0.0) + it.values.sum(); it.forEach { (d, v) -> days.merge(d, v, Double::plus) } }
+        for (g in groups) {
+            val d = days(db, g, minOf(from, today.minusDays(28)), today)
             d.filterKeys { it >= from }.values.takeIf { it.isNotEmpty() }?.let { soFar = (soFar ?: 0.0) + it.sum() }
             val near = d.filterKeys { it >= today.minusDays(28) && it < today }.toSortedMap().values.toList().takeLast(if (kind == Kind.HEIZUNG) 14 else 28)
             if (near.size < 7) { enough = false; continue }

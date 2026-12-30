@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import java.time.LocalDate
 
-class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db", null, 4) {
+class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db", null, 5) {
     companion object {
         @Volatile private var instance: Db? = null
         fun get(ctx: Context) = instance ?: synchronized(this) { instance ?: Db(ctx.applicationContext).also { instance = it } }
@@ -34,7 +34,7 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db",
         )
         db.execSQL("CREATE TABLE readings(id INTEGER PRIMARY KEY AUTOINCREMENT, meter_id INTEGER NOT NULL REFERENCES meters(id) ON DELETE CASCADE, ts INTEGER NOT NULL, value REAL NOT NULL)")
         db.execSQL("CREATE INDEX readings_ts ON readings(meter_id, ts)")
-        createPrices(db); createBills(db); addSync(db)
+        createPrices(db); createBills(db); addSync(db); addHome(db)
     }
 
     private fun createBills(db: SQLiteDatabase) = db.execSQL("CREATE TABLE bills(id INTEGER PRIMARY KEY AUTOINCREMENT, start INTEGER NOT NULL, data TEXT NOT NULL)")
@@ -88,16 +88,57 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db",
         if (any) changed()
     }
 
+    private fun addHome(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE rooms(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE activities(id INTEGER PRIMARY KEY AUTOINCREMENT, start INTEGER NOT NULL, data TEXT NOT NULL)")
+        db.execSQL("ALTER TABLE meters ADD COLUMN number TEXT NOT NULL DEFAULT ''"); db.execSQL("ALTER TABLE meters ADD COLUMN room INTEGER"); db.execSQL("ALTER TABLE meters ADD COLUMN old INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE readings ADD COLUMN note TEXT NOT NULL DEFAULT ''"); db.execSQL("ALTER TABLE readings ADD COLUMN sent INTEGER NOT NULL DEFAULT 0")
+    }
+
+    fun rooms(): List<Room> = readableDatabase.rawQuery("SELECT id,name FROM rooms ORDER BY name COLLATE NOCASE", null).use { c -> buildList { while (c.moveToNext()) add(Room(c.getLong(0), c.getString(1))) } }
+    fun putRoom(r: Room): Long {
+        val v = ContentValues().apply { put("name", r.name) }
+        val id = if (r.id == 0L) writableDatabase.insertOrThrow("rooms", null, v) else r.id.also { writableDatabase.update("rooms", v, "id=?", arrayOf("$it")) }
+        changed(); return id
+    }
+    /** Die Zähler bleiben, nur ohne Raum. */
+    fun deleteRoom(id: Long) {
+        val db = writableDatabase; db.beginTransaction()
+        try {
+            db.update("meters", ContentValues().apply { putNull("room") }, "room=?", arrayOf("$id")); db.delete("rooms", "id=?", arrayOf("$id")); db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        changed()
+    }
+
+    /** Neueste zuerst. */
+    fun activities(): List<Activity> = readableDatabase.rawQuery("SELECT id,data FROM activities ORDER BY start DESC, id DESC", null).use { c -> buildList { while (c.moveToNext()) add(Activity.parse(c.getLong(0), c.getString(1))) } }
+    fun putActivity(a: Activity) {
+        val v = ContentValues().apply { put("start", a.start); put("data", a.json().toString()) }
+        if (a.id == 0L) writableDatabase.insertOrThrow("activities", null, v) else writableDatabase.update("activities", v, "id=?", arrayOf("${a.id}"))
+        changed()
+    }
+    fun deleteActivity(id: Long) { writableDatabase.delete("activities", "id=?", arrayOf("$id")); changed() }
+
+    fun updateMeter(m: Meter) {
+        writableDatabase.update("meters", ContentValues().apply { put("name", m.name); put("number", m.number); put("room", m.room); put("old", if (m.old) 1 else 0); put("factor", m.factor) }, "id=?", arrayOf("${m.id}")); changed()
+    }
+    /** Nach dem Einspielen einer Sicherung findet ein neu verbundener Zähler so zu seinen alten Werten zurück. */
+    fun adopt(kind: Kind, unit: String, remoteId: String, connectionId: Long): Boolean {
+        val n = writableDatabase.update("meters", ContentValues().apply { put("connection_id", connectionId) }, "id=(SELECT MIN(id) FROM meters WHERE connection_id IS NULL AND remote_id=? AND kind=? AND unit=?)", arrayOf(remoteId, kind.name, unit))
+        if (n > 0) changed()
+        return n > 0
+    }
+
     // Börsenpreis in Euro je kWh, ohne Aufschläge
     private fun createPrices(db: SQLiteDatabase) = db.execSQL("CREATE TABLE prices(ts INTEGER PRIMARY KEY, secs INTEGER NOT NULL, eur REAL NOT NULL)")
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) createPrices(db); if (old < 3) createBills(db); if (old < 4) addSync(db) }
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) createPrices(db); if (old < 3) createBills(db); if (old < 4) addSync(db); if (old < 5) addHome(db) }
 
-    fun meters(): List<Meter> = readableDatabase.rawQuery("SELECT id,kind,name,unit,factor,connection_id,remote_id FROM meters ORDER BY id", null).use { c ->
+    fun meters(): List<Meter> = readableDatabase.rawQuery("SELECT id,kind,name,unit,factor,connection_id,remote_id,number,room,old FROM meters ORDER BY id", null).use { c ->
         buildList {
             while (c.moveToNext()) add(
                 Meter(c.getLong(0), Kind.valueOf(c.getString(1)), c.getString(2), c.getString(3), c.getDouble(4),
-                    if (c.isNull(5)) null else c.getLong(5), c.getString(6))
+                    if (c.isNull(5)) null else c.getLong(5), c.getString(6), c.getString(7), if (c.isNull(8)) null else c.getLong(8), c.getInt(9) != 0)
             )
         }
     }
@@ -126,12 +167,16 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db",
     fun deleteConnection(id: Long) { writableDatabase.delete("connections", "id=?", arrayOf("$id")); changed() }
 
     fun readings(meterId: Long): List<CounterReading> =
-        readableDatabase.rawQuery("SELECT id,meter_id,ts,value FROM readings WHERE meter_id=? ORDER BY ts", arrayOf("$meterId")).use { c ->
-            buildList { while (c.moveToNext()) add(CounterReading(c.getLong(0), c.getLong(1), c.getLong(2), c.getDouble(3))) }
+        readableDatabase.rawQuery("SELECT id,meter_id,ts,value,note,sent FROM readings WHERE meter_id=? ORDER BY ts", arrayOf("$meterId")).use { c ->
+            buildList { while (c.moveToNext()) add(CounterReading(c.getLong(0), c.getLong(1), c.getLong(2), c.getDouble(3), c.getString(4), c.getInt(5) != 0)) }
         }
 
-    fun addReading(meterId: Long, ts: Long, value: Double) {
-        writableDatabase.insertOrThrow("readings", null, ContentValues().apply { put("meter_id", meterId); put("ts", ts); put("value", value) }); changed()
+    fun addReading(meterId: Long, ts: Long, value: Double, note: String = "", sent: Boolean = false) {
+        writableDatabase.insertOrThrow("readings", null, ContentValues().apply { put("meter_id", meterId); put("ts", ts); put("value", value); put("note", note); put("sent", if (sent) 1 else 0) }); changed()
+    }
+
+    fun updateReading(id: Long, note: String, sent: Boolean) {
+        writableDatabase.update("readings", ContentValues().apply { put("note", note); put("sent", if (sent) 1 else 0) }, "id=?", arrayOf("$id")); changed()
     }
 
     /** Automatisch gelesene Zählerstände: höchstens einer pro Tag, der jüngste gewinnt. */
@@ -156,7 +201,7 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "energie.db",
         changed()
     }
 
-    private fun usage(meterId: Long, res: String, from: Long, toIncl: Long): Map<Long, Double> =
+    internal fun usage(meterId: Long, res: String, from: Long, toIncl: Long): Map<Long, Double> =
         readableDatabase.rawQuery("SELECT key,value FROM usage WHERE meter_id=? AND res=? AND key BETWEEN ? AND ?", arrayOf("$meterId", res, "$from", "$toIncl")).use { c ->
             buildMap { while (c.moveToNext()) put(c.getLong(0), c.getDouble(1)) }
         }
