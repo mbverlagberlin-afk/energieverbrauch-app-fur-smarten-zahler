@@ -419,6 +419,7 @@ add_filter('the_content', function ($c) { return strpos($c, '<div id="zhk-platz"
 function zhk_page_html() {
     $v = ZHK_VERSION; $url = plugins_url('assets/', __FILE__);
     wp_enqueue_style('zhk', $url . 'konto.css', array(), $v);
+    wp_enqueue_style('zhk-kopf', $url . 'kopf.css', array(), $v);
     $privacy = 'https://oneberlinmedia.de/app-store/zaehlerheld-datenschutz-2/';
     if (is_user_logged_in()) {
         wp_enqueue_script('zhk', $url . 'konto.js', array(), $v, true);
