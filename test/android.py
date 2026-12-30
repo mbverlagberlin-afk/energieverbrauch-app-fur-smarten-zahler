@@ -120,7 +120,7 @@ try:
     tap('Übersicht'); hoch(); runter(); runter()
     if not any('€' in x for x in wait('Wasser')): fail('Kosten nach der Tarifwahl fehlen')
     shot('5_kosten')
-    tap('Statistik', last=True); wait('Letzte 12 Monate'); shot('5_statistik'); tap('Mehr', last=True); wait('Ablese-Erinnerung'); shot('5_mehr')
+    tap('Statistik', last=True); wait('Mit dem Vorjahr vergleichen'); shot('5_statistik'); tap('Mehr', last=True); wait('Ablese-Erinnerung'); shot('5_mehr')
 
     adb('push', os.path.join(HERE, 'zaehler.jpg'), '/storage/emulated/0/Pictures/zaehler.jpg')
     sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///storage/emulated/0/Pictures/zaehler.jpg')
@@ -192,7 +192,10 @@ try:
     # Abgleich einschalten, Wohnung und Farben
     tap('Mehr', last=True); wait('Ablese-Erinnerung'); tap('Konto'); wait('Angemeldet als'); bis('Zählerdaten abgleichen'); tap('Zählerdaten abgleichen'); wait('Alles ist auf dem neuesten Stand'); shot('15_abgleich')
     tap('Zuhause', last=True); wait('Räume'); tap('Wohnung und Verträge'); wait('Vertrag hinzufügen'); shot('16_wohnung')
+    tap('Statistik', last=True); wait('Auf einen Blick'); wait('Letzte 12 Monate'); shot('16_statistik_plus')
     tap('Mehr', last=True); wait('Aussehen'); tap('Aussehen'); wait('Beere'); tap('Dunkel'); tap('Beere'); time.sleep(1); shot('17_farben'); tap('Original'); tap('Wie das Handy')
+    # Ohne Plus ist wieder gesperrt, und die Werbung erscheint.
+    tap('Mehr', last=True); wait('Ablese-Erinnerung'); tap('Konto'); wait('Zählerheld Plus bis 31.12.2099'); bis('Abmelden'); tap('Abmelden'); wait('Dein Zählerheld-Konto'); tap('Statistik', last=True); wait('Mit dem Vorjahr vergleichen')
     sh(f'settings put global holdir_ohne_werbung 0; am force-stop {P}; am start -n {P}/.MainActivity'); time.sleep(20); shot('14_werbung')
     print('Mit Werbung:', texts()[:12], flush=True)
     if not sh(f'pidof {P}').strip(): fail('Mit Werbung läuft die App nicht mehr')
